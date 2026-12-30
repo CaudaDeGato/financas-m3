@@ -1,0 +1,110 @@
+# Compila e testa o app. Na main, também assina e publica o APK em Releases.
+# Repositório público: PRs de forks não recebem segredos e saem com a chave de teste do Android.
+name: Finanças M3 (APK)
+
+on:
+  push:
+    branches: ['main']
+    paths-ignore: ['**.md', 'licencas/**']
+  pull_request:
+    paths-ignore: ['**.md', 'licencas/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        with:
+          gradle-version: '9.9.4'
+      # Versão 1.0.X: X sobe 1 a cada Release v1.0.* publicada aqui, a partir da 1.0.13.
+      # versionCode: o Android só atualiza por cima se ele subir. Nunca diminuir o 1000.
+      - name: Versão
+        id: versao
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName -q '.[].tagName' > /tmp/tags
+          X=$((13 + $(grep -c '^v1\.0\.' /tmp/tags || true)))
+          echo "VERSAO_CODIGO=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "VERSAO_NOME=1.0.$X" >> "$GITHUB_ENV"
+          echo "versao=1.0.$X" >> "$GITHUB_OUTPUT"
+      # Testes antes da chave: ela só existe no disco durante a compilação.
+      - name: Testar e tirar imagens das telas
+        run: gradle --no-daemon testDebugUnitTest
+      - name: Chave de assinatura
+        if: github.event_name != 'pull_request'
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
+          KS_SENHA: ${{ secrets.KEYSTORE_SENHA }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$KS_SENHA" ]; then
+            echo "::error::Faltam os segredos KEYSTORE_B64 e KEYSTORE_SENHA. Nada foi publicado."
+            exit 1
+          fi
+          echo "$KS" | base64 -d > app/chave.jks
+      - name: Compilar
+        env:
+          KS_SENHA: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_SENHA || '' }}
+        run: gradle --no-daemon assembleRelease
+      - name: Apagar a chave do disco
+        if: always()
+        run: rm -f app/chave.jks
+      # Impressão digital do certificado (é pública): com outra chave, o APK não atualizaria por cima.
+      - name: Conferir a assinatura
+        if: github.event_name != 'pull_request'
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk \
+            | grep -q 'c91eb6e0674d0529f55b66035972d7ccbe0497563f4f377be6c20520edadede7' \
+            || { echo "::error::APK assinado com outra chave. Nada foi publicado."; exit 1; }
+      - name: Renomear
+        run: cp app/build/outputs/apk/release/app-release.apk "financas-m3-$VERSAO_NOME.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apk
+          path: 'financas-m3-*.apk'
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: telas
+          path: app/build/telas
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Só esta etapa pode escrever no repositório.
+  publicar:
+    needs: apk
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: apk
+      - name: Publicar para baixar no celular
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.apk.outputs.versao }}
+        run: |
+          gh release create "v$VERSAO" "financas-m3-$VERSAO.apk" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Finanças M3 $VERSAO" --notes "Finanças com interface em Material 3 Expressive. Instala ao lado do Finanças, com banco próprio." --latest

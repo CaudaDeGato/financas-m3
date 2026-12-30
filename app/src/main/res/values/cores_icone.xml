@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fundo do ícone em cada cor de destaque (as bases de DESTAQUES, em Comum.kt). -->
+<resources>
+    <color name="icone_azul">#1A73E9</color>
+    <color name="icone_ciano">#0097B2</color>
+    <color name="icone_turquesa">#00887A</color>
+    <color name="icone_verde">#2D9E44</color>
+    <color name="icone_lima">#799A01</color>
+    <color name="icone_amarelo">#D6A000</color>
+    <color name="icone_laranja">#EF6C1A</color>
+    <color name="icone_vermelho">#DC3546</color>
+    <color name="icone_rosa">#D63384</color>
+    <color name="icone_violeta">#7C4DFF</color>
+</resources>

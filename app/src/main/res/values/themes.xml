@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#EAF0E5</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="AberturaAzul" parent="Tema" />
+    <style name="AberturaCiano" parent="Tema" />
+    <style name="AberturaTurquesa" parent="Tema" />
+    <style name="AberturaVerde" parent="Tema" />
+    <style name="AberturaLima" parent="Tema" />
+    <style name="AberturaAmarelo" parent="Tema" />
+    <style name="AberturaLaranja" parent="Tema" />
+    <style name="AberturaVermelho" parent="Tema" />
+    <style name="AberturaRosa" parent="Tema" />
+    <style name="AberturaVioleta" parent="Tema" />
+    <style name="AberturaEscuro" parent="Tema" />
+</resources>

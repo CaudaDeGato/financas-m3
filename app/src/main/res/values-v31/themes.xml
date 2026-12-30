@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tela de abertura: no claro, fundo na cor de destaque; no escuro, preto. -->
+<resources>
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#EAF0E5</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/icone_verde</item>
+    </style>
+    <style name="AberturaAzul" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_azul</item>
+    </style>
+    <style name="AberturaCiano" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_ciano</item>
+    </style>
+    <style name="AberturaTurquesa" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_turquesa</item>
+    </style>
+    <style name="AberturaVerde" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_verde</item>
+    </style>
+    <style name="AberturaLima" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_lima</item>
+    </style>
+    <style name="AberturaAmarelo" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_amarelo</item>
+    </style>
+    <style name="AberturaLaranja" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_laranja</item>
+    </style>
+    <style name="AberturaVermelho" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_vermelho</item>
+    </style>
+    <style name="AberturaRosa" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_rosa</item>
+    </style>
+    <style name="AberturaVioleta" parent="Tema">
+        <item name="android:windowSplashScreenBackground">@color/icone_violeta</item>
+    </style>
+    <style name="AberturaEscuro" parent="Tema">
+        <item name="android:windowSplashScreenBackground">#000000</item>
+        <item name="android:windowBackground">#121212</item>
+    </style>
+</resources>
