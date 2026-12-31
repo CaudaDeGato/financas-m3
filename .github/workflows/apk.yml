@@ -58,7 +58,17 @@ jobs:
             echo "::error::Faltam os segredos KEYSTORE_B64 e KEYSTORE_SENHA. Nada foi publicado."
             exit 1
           fi
-          echo "$KS" | base64 -d > app/chave.jks
+          # O segredo é a chave privada criptografada pela senha (PKCS#8). O certificado, que é público, está em
+          # app/certificado.pem. O formato antigo (o arquivo .jks inteiro, com o certificado) também serve.
+          trap 'rm -f /tmp/chave.der /tmp/chave.pem' EXIT
+          umask 077
+          echo "$KS" | base64 -d > /tmp/chave.der
+          if openssl pkcs8 -inform DER -in /tmp/chave.der -passin env:KS_SENHA -out /tmp/chave.pem 2>/dev/null; then
+            openssl pkcs12 -export -name financas -inkey /tmp/chave.pem -in app/certificado.pem \
+              -passout env:KS_SENHA -out app/chave.jks
+          else
+            cp /tmp/chave.der app/chave.jks
+          fi
       - name: Compilar
         env:
           KS_SENHA: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_SENHA || '' }}
