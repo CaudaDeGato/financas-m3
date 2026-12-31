@@ -16,7 +16,7 @@ android {
     compileSdkMinor = 1
 
     defaultConfig {
-        // App separado do Finanças de interface clássica (repositório CaudaDeGato/financas-app): nome interno, banco e backups
+        // App separado do Finanças de interface clássica (repositório CaudaDeGato/financas): nome interno, banco e backups
         // próprios. Os dois ficam instalados juntos e, mesmo na mesma pasta, um não toca nos dados do outro.
         applicationId = "com.experimentoslcs.financas.basededados.m3"
         minSdk = 30

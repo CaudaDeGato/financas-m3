@@ -5,9 +5,9 @@ celular escolhida pelo usuário. O app só tem permissão para essa pasta (selet
 arquivo de verdade, o SQLite trabalha numa cópia interna que é regravada no `financas-m3.db` da pasta a cada mudança, e
 recarregada se o arquivo da pasta for trocado por fora.
 
-- **Baixar o APK:** https://github.com/CaudaDeGato/financas-m3-app/releases/latest (tocar no arquivo `financas-m3-1.0.X.apk`)
+- **Baixar o APK:** https://github.com/CaudaDeGato/financas-m3/releases/latest (tocar no arquivo `financas-m3-1.0.X.apk`)
 - Backups: subpasta `Backups M3` da pasta do app (cópia via `VACUUM INTO`). Ajustes lista os backups e permite restaurar, enviar e excluir.
-- Nome interno: `com.experimentoslcs.financas.basededados.m3`. Pode ficar instalado junto do Finanças ([CaudaDeGato/financas-app](https://github.com/CaudaDeGato/financas-app)), do qual é independente: código, banco, backups e versões próprios.
+- Nome interno: `com.experimentoslcs.financas.basededados.m3`. Pode ficar instalado junto do Finanças ([CaudaDeGato/financas](https://github.com/CaudaDeGato/financas)), do qual é independente: código, banco, backups e versões próprios.
 
 ## Versões
 O GitHub Actions (`.github/workflows/apk.yml`) testa e compila cada PR, e publica `v1.0.X` em Releases a cada mudança de código na `main`. Para o APK instalar por cima do anterior sem perder dados, não mudar:

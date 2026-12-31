@@ -66,8 +66,10 @@ jobs:
           if openssl pkcs8 -inform DER -in /tmp/chave.der -passin env:KS_SENHA -out /tmp/chave.pem 2>/dev/null; then
             openssl pkcs12 -export -name financas -inkey /tmp/chave.pem -in app/certificado.pem \
               -passout env:KS_SENHA -out app/chave.jks
+            echo "Segredo no formato curto (só a chave privada)."
           else
             cp /tmp/chave.der app/chave.jks
+            echo "Segredo no formato antigo (arquivo .jks inteiro)."
           fi
       - name: Compilar
         env:
