@@ -7,7 +7,7 @@ recarregada se o arquivo da pasta for trocado por fora.
 
 - **Baixar o APK:** https://github.com/CaudaDeGato/financas-m3/releases/latest (tocar no arquivo `financas-m3-1.0.X.apk`)
 - Backups: pasta própria, escolhida pelo usuário, fora da pasta do app e trocável em Ajustes (sugestão `Documentos/Backups Finanças M3`; cópia via `VACUUM INTO`). Os da antiga subpasta `Backups M3` são movidos para ela: o app copia todos, confere e só então apaga. Ajustes lista os backups e permite restaurar, enviar e excluir.
-- Nome interno: `com.financas.m3`, desde a 1.0.15. Pode ficar instalado junto do Finanças ([CaudaDeGato/financas](https://github.com/CaudaDeGato/financas)), do qual é independente: código, banco, backups e versões próprios.
+- Nome interno: `com.financas.m3`, desde a 1.0.15. Pode ficar instalado junto do Finanças ([CaudaDeGato/financas](https://github.com/CaudaDeGato/financas)), do qual é independente: código, banco e backups próprios.
 
 ## Versões
 O GitHub Actions (`.github/workflows/apk.yml`) testa e compila cada PR, e publica `v1.0.X` em Releases a cada mudança de código na `main`. Para o APK instalar por cima do anterior sem perder dados, não mudar:
@@ -15,6 +15,8 @@ O GitHub Actions (`.github/workflows/apk.yml`) testa e compila cada PR, e public
 - o nome interno (`applicationId`);
 - a chave de assinatura, que fica só nos segredos do repositório (`KEYSTORE_B64` e `KEYSTORE_SENHA`), nunca no código;
 - o `versionCode` sempre crescente (1000 + nº da compilação).
+
+Os dois apps têm sempre o **mesmo número de versão**, desde a 1.0.15. Ao publicar um, publicar também o outro; se nele nada mudou, basta rodar o workflow na `main` (Actions › Run workflow), que sobe a versão com o mesmo código.
 
 ## Banco (`financas-m3.db`, formato 7)
 | Tabela | Conteúdo |
