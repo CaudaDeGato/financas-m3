@@ -33,7 +33,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
         with:
           gradle-version: '9.9.4'
-      # Versão 1.0.X: X sobe 1 a cada Release v1.0.* publicada aqui, a partir da 1.0.13.
+      # Versão 2.0.X: X sobe 1 a cada Release v2.0.* publicada aqui, a partir da 2.0.0 (a 2.0 marca o nome interno novo).
+      # O Finanças e o M3 têm sempre o mesmo número: ao publicar um, publicar o outro também (sem mudança nele, rodar
+      # este workflow na main).
       # versionCode: o Android só atualiza por cima se ele subir. Nunca diminuir o 1000.
       - name: Versão
         id: versao
@@ -41,10 +43,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName -q '.[].tagName' > /tmp/tags
-          X=$((13 + $(grep -c '^v1\.0\.' /tmp/tags || true)))
+          X=$(grep -c '^v2\.0\.' /tmp/tags || true)
           echo "VERSAO_CODIGO=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-          echo "VERSAO_NOME=1.0.$X" >> "$GITHUB_ENV"
-          echo "versao=1.0.$X" >> "$GITHUB_OUTPUT"
+          echo "VERSAO_NOME=2.0.$X" >> "$GITHUB_ENV"
+          echo "versao=2.0.$X" >> "$GITHUB_OUTPUT"
       # Testes antes da chave: ela só existe no disco durante a compilação.
       - name: Testar e tirar imagens das telas
         run: gradle --no-daemon testDebugUnitTest
