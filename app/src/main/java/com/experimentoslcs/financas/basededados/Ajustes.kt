@@ -140,6 +140,14 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
             }
         }
 
+        TituloGrupo("Animações")
+        Lista {
+            ItemLista(
+                "Animações", 0, 1, sub = "Desligadas, tudo muda na hora", esquerda = { EmblemaTema(R.drawable.ic_animacao) },
+                direita = { Interruptor(App.animar) { App.trocarAnimar(ctx, it) } }
+            ) { App.trocarAnimar(ctx, !App.animar) }
+        }
+
         TituloGrupo("Cadastros")
         val cadastros = listOf(
             "catGasto" to R.drawable.ic_gasto, "catGanho" to R.drawable.ic_ganho, "formas" to R.drawable.ic_cartao

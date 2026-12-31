@@ -31,6 +31,8 @@ O saldo passa de um mês para o outro (saldo anterior + recebido + saques das ca
 
 Nos Ajustes, interruptores ocultam seis itens dos Indicadores (saldo em 01/01, em janeiro e no resumo do ano, média por dia, maior gasto, fonte principal, renda livre e comida paga pelos Benefícios). A escolha fica no celular (`ItemIndicador`, em `Comum.kt`), fora do banco e dos backups, e não muda nenhuma conta.
 
+Os gráficos e as barras só se animam na primeira vez em que aparecem desde que o app abriu (cada mês conta como um lugar novo; `Vistos` e `Lugar`, em `Animacoes.kt`). Outro interruptor dos Ajustes desliga todas as animações (`Velocidade`, ligada às telas em `Aplicativo.kt`).
+
 Um backup do Finanças pode ser restaurado aqui, e o do M3 no Finanças: o formato é o mesmo nos dois, e os mais antigos são convertidos.
 
 ## Anos

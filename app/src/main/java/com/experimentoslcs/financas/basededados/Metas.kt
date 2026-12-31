@@ -35,7 +35,7 @@ fun TelaMetas(mes: YearMonth, aoMudarMes: (YearMonth) -> Unit) {
             listOf(Opcao("metas", "Metas", R.drawable.ic_metas), Opcao("caixinhas", "Caixinhas", R.drawable.ic_caixinha)), parte
         ) { parte = it }
         Spacer(Modifier.height(12.dp))
-        Column(Modifier.deslizando(if (parte == "metas") 0 else 1)) { if (parte == "metas") ParteMetas(banco, mes, aoMudarMes) else ParteCaixinhas(banco) }
+        Column(Modifier.deslizando(if (parte == "metas") 0 else 1)) { if (parte == "metas") Lugar("metas/$mes") { ParteMetas(banco, mes, aoMudarMes) } else Lugar("caixinhas") { ParteCaixinhas(banco) } }
     }
 }
 
@@ -63,7 +63,7 @@ fun ConteudoMeta(m: LinhaMeta) {
         )
     }
     Spacer(Modifier.height(8.dp))
-    BarraMeta(m.fracao, corEstado(m.estado), MaterialTheme.colorScheme.surfaceContainerHighest)
+    BarraMeta(m.fracao, corEstado(m.estado), MaterialTheme.colorScheme.surfaceContainerHighest, m.meta.id)
     Spacer(Modifier.height(6.dp))
     if (m.alvo != null && !m.vezes) Text(
         "${Dinheiro.txt(m.usado)} de ${Dinheiro.txt(m.alvo)}", style = MaterialTheme.typography.bodyMedium
@@ -420,7 +420,7 @@ fun AlvoDaCaixinha(s: SaldoCaixinha) {
     }
     val fracao = maxOf(0L, s.atual).toDouble() / alvo
     Spacer(Modifier.height(12.dp))
-    BarraMeta(fracao, noGrafico(CorInvestimento), MaterialTheme.colorScheme.surfaceContainerHighest)
+    BarraMeta(fracao, noGrafico(CorInvestimento), MaterialTheme.colorScheme.surfaceContainerHighest, "alvo ${s.x.id}")
     Spacer(Modifier.height(6.dp))
     Text("${pct(fracao)} de ${Dinheiro.txt(alvo)}", style = MaterialTheme.typography.bodyMedium)
     s.textoDoAlvo()?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (s.atingiu) CorBoa else Suave) }

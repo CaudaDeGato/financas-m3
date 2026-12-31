@@ -55,7 +55,7 @@ fun TelaIndicadores(mes: YearMonth, aoMudarMes: (YearMonth) -> Unit, detalhe: Lo
     val formas = remember(v) { banco.itens("formas", true).associateBy { it.id } }
     PaginaComAno(mes, aoMudarMes, mostrarAno = detalhe == null) {
         if (detalhe != null) {
-            DetalheCategoria(banco, mes, detalhe, cats, formas)
+            Lugar("categoria/$detalhe/$mes") { DetalheCategoria(banco, mes, detalhe, cats, formas) }
         } else {
             Seletor(listOf(Opcao("mes", "Mês"), Opcao("ano", "Ano ${mes.year}")), aba) { aba = it }
             Spacer(Modifier.height(12.dp))
@@ -64,9 +64,9 @@ fun TelaIndicadores(mes: YearMonth, aoMudarMes: (YearMonth) -> Unit, detalhe: Lo
                 if (aba == "mes") {
                     NavegaMes(mes, aoMudarMes) { escolherMes = true }
                     Spacer(Modifier.height(12.dp))
-                    Column(Modifier.deslizando(mes)) { AbaMes(banco, mes, cats, formas) { aoDetalhe(it) } }
+                    Column(Modifier.deslizando(mes)) { Lugar("indicadores/$mes") { AbaMes(banco, mes, cats, formas) { aoDetalhe(it) } } }
                 } else {
-                    Column(Modifier.deslizando(mes.year)) { AbaAno(banco, cats, mes.year) }
+                    Column(Modifier.deslizando(mes.year)) { Lugar("indicadores/${mes.year}") { AbaAno(banco, cats, mes.year) } }
                 }
             }
         }
@@ -352,7 +352,7 @@ private fun DetalheCategoria(
         ).forEach { (nome, ls, c) ->
             val valor = ls.sumOf { it.valor }
             LinhaLegenda(nome, noGrafico(c), valor, total)
-            BarraMeta(valor.toDouble() / total, noGrafico(c), MaterialTheme.colorScheme.surfaceContainerHighest)
+            BarraMeta(valor.toDouble() / total, noGrafico(c), MaterialTheme.colorScheme.surfaceContainerHighest, nome)
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -410,7 +410,7 @@ private fun AbaAno(banco: Banco, cats: Map<Long, Categoria>, qual: Int) {
             return@Secao
         }
         val maximo = maxOf(rec.max(), gas.max(), 1L)
-        val barras = crescer(rec.asList() + gas.asList())
+        val barras = crescer()
         Canvas(Modifier.fillMaxWidth().height(168.dp).then(barras.modifier)) {
             val grupo = size.width / 12f
             val barra = grupo * 0.36f
@@ -496,7 +496,7 @@ private fun CategoriasNoAno(gastos: List<Lanc>, cats: Map<Long, Categoria>) {
         val apagada by animateColorAsState(if (sel == null) Color.Transparent else Cartao.copy(alpha = 0.82f), label = "apagada")
         if (modo == "mapa") MapaDeCalor(ordem.map { it.key }, porMes, { cats[it]?.nome ?: "Sem categoria" }, corDe, sel) { sel = if (sel == it) null else it }
         else {
-            val barras = crescer(porMes.asList())
+            val barras = crescer()
             Canvas(Modifier.fillMaxWidth().height(180.dp).then(barras.modifier)) {
                 val grupo = size.width / 12f
                 val barra = grupo * 0.66f
@@ -568,7 +568,7 @@ private fun porForma(gastos: List<Lanc>, formas: Map<Long, Item>): List<Fatia> =
 private fun Duas(rotA: String, a: Long, corA: Color, rotB: String, b: Long, corB: Color) {
     val total = a + b
     if (total <= 0L) return Vazio("Nenhum gasto neste mês ainda.")
-    Row(Modifier.fillMaxWidth().height(28.dp).abrindo(a to b), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().height(28.dp).abrindo(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf(a to corA, b to corB).filter { it.first > 0 }.forEach { (x, c) ->
             Box(Modifier.weight(x.toFloat()).widthIn(min = 8.dp).fillMaxHeight().clip(MaterialTheme.shapes.medium).background(c))
         }

@@ -15,10 +15,15 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -289,6 +294,73 @@ class AnimacoesTest {
         }
     }
 
+    /** O gráfico cresce só na primeira vez em cada lugar; com as animações desligadas, nem nela. */
+    @Test
+    fun graficoSoSeAnimaNaPrimeiraVez() {
+        var lugar by mutableStateOf<String?>(null)
+        var parte = -1f
+        tela.runOnUiThread {
+            Vistos.esquecer()
+            tela.activity.setContent {
+                lugar?.let {
+                    Lugar(it) {
+                        val c = crescer()
+                        parte = c.parte
+                        Box(Modifier.size(80.dp).then(c.modifier))
+                    }
+                }
+            }
+        }
+        fun mostrar(onde: String?): Float {
+            tela.mainClock.autoAdvance = false
+            parte = -1f
+            tela.runOnUiThread { lugar = onde; Snapshot.sendApplyNotifications() }
+            repeat(4) { tela.mainClock.advanceTimeByFrame() }
+            val noComeco = parte
+            if (onde != null) assertTrue("$onde precisa estar na tela", noComeco >= 0f)
+            tela.mainClock.autoAdvance = true
+            tela.waitForIdle()
+            if (onde != null) assertEquals("$onde precisa terminar cheio", 1f, parte)
+            return noComeco
+        }
+        assertTrue(mostrar("janeiro") < 0.5f)
+        mostrar(null)
+        assertEquals("ao voltar para a aba", 1f, mostrar("janeiro"))
+        assertTrue("um mês ainda não visto", mostrar("fevereiro") < 0.5f)
+        assertEquals("ao voltar para o mês", 1f, mostrar("janeiro"))
+        App.trocarAnimar(tela.activity, false)
+        try {
+            assertEquals("desligadas", 1f, mostrar("março"))
+        } finally {
+            App.trocarAnimar(tela.activity, true)
+        }
+        assertTrue("ligadas de novo", mostrar("abril") < 0.5f)
+    }
+
+    /** O interruptor dos Ajustes desliga as animações e a escolha fica guardada. */
+    @Test
+    fun interruptorDesligaAsAnimacoes() {
+        abrir("ajustes")
+        val nome = "Desligadas, tudo muda na hora"
+        tela.onNodeWithText(nome).performScrollTo()
+        captureScreenRoboImage("build/telas/96-ajustes-animacoes.png")
+        try {
+            tela.onNodeWithText(nome).performClick()
+            tela.waitForIdle()
+            assertTrue(!App.animar)
+            App.carregarAnimar(tela.activity)
+            assertTrue("a escolha fica guardada", !App.animar)
+            assertEquals(0f, Velocidade.scaleFactor)
+            // Ao trocar de aba, a tela já entra parada.
+            tela.mainClock.autoAdvance = false
+            tela.onAllNodesWithText("Indicadores").onLast().performClick()
+            repeat(3) { tela.mainClock.advanceTimeByFrame(); quadro("97-desligadas") }
+            tela.mainClock.autoAdvance = true
+        } finally {
+            App.trocarAnimar(tela.activity, true)
+        }
+    }
+
     /** Imagens do meio das animações, e o fim delas igual à tela parada. */
     @Test
     fun quadros() {
@@ -310,6 +382,10 @@ class AnimacoesTest {
             captureScreenRoboImage("build/telas/9$nome-fim.png")
         }
         passo("1-aba") { tela.onAllNodesWithText("Indicadores").onLast().performClick() }
+        // Na volta, os gráficos já aparecem cheios.
+        tela.onAllNodesWithText("Lista").onLast().performClick()
+        tela.waitForIdle()
+        passo("5-volta") { tela.onAllNodesWithText("Indicadores").onLast().performClick() }
         tela.onNodeWithText("Gastos por categoria").performScrollTo()
         tela.waitForIdle()
         passo("2-mes") { tela.onAllNodesWithText("Lista").onLast().performClick() }

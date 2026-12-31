@@ -34,6 +34,9 @@ class MainActivity : ComponentActivity() {
         Backup.agendarLembrete(this)
         App.carregarTema(this)
         App.carregarOcultos(this)
+        App.carregarAnimar(this)
+        // Aberto de novo (e não só girado), os gráficos voltam a se animar uma vez.
+        if (savedInstanceState == null) Vistos.esquecer()
         Anos.carregar(this)
         setContent {
             Tema {

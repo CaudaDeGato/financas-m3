@@ -436,7 +436,7 @@ fun Secao(titulo: String, sub: String? = null, conteudo: @Composable ColumnScope
         Text(titulo, style = MaterialTheme.typography.titleLargeEmphasized)
         if (sub != null) Text(sub, style = MaterialTheme.typography.bodyMedium, color = Suave, modifier = Modifier.padding(top = 2.dp))
         Spacer(Modifier.height(14.dp))
-        conteudo()
+        Lugar(titulo) { conteudo() }
     }
 }
 
@@ -703,10 +703,10 @@ fun Confirmar(
 
 // ---------- Gráficos ----------
 
-/** Barra de uma meta: quanto do teto já foi (ou quanto do mínimo já chegou). */
+/** Barra de uma meta: quanto do teto já foi (ou quanto do mínimo já chegou). [qual] separa as barras de uma mesma seção. */
 @Composable
-fun BarraMeta(fracao: Double, c: Color, fundo: Color = Dentro) = Box(
-    Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(fundo).enchendo(fracao, c)
+fun BarraMeta(fracao: Double, c: Color, fundo: Color = Dentro, qual: Any = "") = Box(
+    Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(fundo).enchendo(fracao, c, qual)
 )
 
 /** Rosca com o total no meio e legenda embaixo (nome, valor e %). */
@@ -716,7 +716,7 @@ fun Rosca(fatias: List<Fatia>, vazio: String, icones: Boolean = false, aoTocar: 
     val total = partes.sumOf { it.valor }
     if (total <= 0L) return Vazio(vazio)
     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-        val anel = crescer(partes)
+        val anel = crescer()
         Canvas(Modifier.size(196.dp).then(anel.modifier)) {
             val grossura = 24.dp.toPx()
             val lado = size.minDimension - grossura

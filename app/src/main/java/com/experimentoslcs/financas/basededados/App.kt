@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.Settings
 import androidx.documentfile.provider.DocumentFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,6 +50,23 @@ object App {
         ocultos = if (sim) ocultos - item else ocultos + item
         prefs(ctx).edit().putStringSet("ocultos", ocultos.map { it.chave }.toSet()).apply()
     }
+
+    /** As animações do app (interruptor nos Ajustes, guardado no celular). */
+    var animar by mutableStateOf(true)
+        private set
+
+    fun carregarAnimar(ctx: Context) {
+        animar = prefs(ctx).getBoolean("animar", true)
+    }
+
+    fun trocarAnimar(ctx: Context, sim: Boolean) {
+        animar = sim
+        prefs(ctx).edit().putBoolean("animar", sim).apply()
+    }
+
+    /** A escala das animações nas configurações do Android: 0 com "Remover animações" ligado. */
+    fun velocidadeDoAndroid(): Float =
+        if (::appCtx.isInitialized) Settings.Global.getFloat(appCtx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) else 1f
 
     fun carregarTema(ctx: Context) {
         escuro = prefs(ctx).getBoolean("escuro", false)

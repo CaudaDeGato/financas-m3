@@ -264,7 +264,8 @@ fun TelaLancar(editar: Lanc?, aoTerminar: () -> Unit) {
 
     Enquanto(salvo) { s ->
         Folha({ salvo = null }, "Gasto salvo", "${s.nome} · ${Dinheiro.txt(s.valor)} · ${nomeMes(s.mes)}") {
-            s.linhas.forEach { CartaoDaMeta(it) }
+            // Cada gasto salvo abre uma folha nova, com as barras dela.
+            Lugar("salvo/${remember { System.nanoTime() }}") { s.linhas.forEach { CartaoDaMeta(it) } }
             Spacer(Modifier.height(8.dp))
             Botao("Novo lançamento", icone = R.drawable.ic_mais) { salvo = null }
         }
