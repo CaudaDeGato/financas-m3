@@ -18,7 +18,7 @@ android {
     defaultConfig {
         // App separado do Finanças de interface clássica (repositório CaudaDeGato/financas): nome interno, banco e backups
         // próprios. Os dois ficam instalados juntos e, mesmo na mesma pasta, um não toca nos dados do outro.
-        applicationId = "com.experimentoslcs.financas.basededados.m3"
+        applicationId = "com.financas.m3"
         minSdk = 30
         targetSdk = 34
         versionCode = numero
