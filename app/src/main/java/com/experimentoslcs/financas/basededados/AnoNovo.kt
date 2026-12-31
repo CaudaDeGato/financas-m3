@@ -2,6 +2,9 @@
 
 package com.experimentoslcs.financas.basededados
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -30,7 +33,7 @@ fun PaginaComAno(mes: YearMonth, aoMudarMes: (YearMonth) -> Unit, mostrarAno: Bo
         if (comBotao) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
             EscolhaAno(mes.year, anos) { aoMudarMes(mes.withYear(it)) }
         }
-        Pagina(Modifier.weight(1f), conteudo)
+        Pagina(Modifier.weight(1f), conteudo = conteudo)
     }
 }
 
@@ -50,8 +53,10 @@ fun AvisoDoAno(banco: Banco, ano: Int) {
     val momento = Anos.momento(ano) ?: return
     val aberto = Anos.aberto(ano)
     var editarSaldo by remember { mutableStateOf(false) }
+    val fundo by animateColorAsState(if (aberto) Cartao else VermelhoAviso, Ritmo.cor(), label = "aviso do ano")
+    val giro by animateFloatAsState(if (aberto) 180f else 0f, Ritmo.lugar(), label = "setinha")
     Surface(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = MaterialTheme.shapes.extraLarge, color = if (aberto) Cartao else VermelhoAviso,
+        Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = MaterialTheme.shapes.extraLarge, color = fundo,
         contentColor = if (aberto) MaterialTheme.colorScheme.onSurface else Color.White
     ) {
         Column {
@@ -62,9 +67,9 @@ fun AvisoDoAno(banco: Banco, ano: Int) {
                 if (aberto) EmblemaTema(R.drawable.ic_calendario)
                 else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icone(R.drawable.ic_calendario, Modifier.size(24.dp), Color.White) }
                 Text(tituloDoAviso(ano, momento), Modifier.weight(1f).padding(horizontal = 14.dp), style = MaterialTheme.typography.titleMediumEmphasized)
-                Icone(R.drawable.ic_abrir, Modifier.size(24.dp).rotate(if (aberto) 180f else 0f), if (aberto) Suave else Color.White, if (aberto) "Fechar" else "Abrir")
+                Icone(R.drawable.ic_abrir, Modifier.size(24.dp).rotate(giro), if (aberto) Suave else Color.White, if (aberto) "Fechar" else "Abrir")
             }
-            if (aberto) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+            AnimatedVisibility(aberto) { Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                 Text(aberturaDoAviso(ano, momento), style = MaterialTheme.typography.bodyLarge)
 
                 Parte("Para configurar")
@@ -86,10 +91,10 @@ fun AvisoDoAno(banco: Banco, ano: Int) {
                     Spacer(Modifier.height(12.dp))
                     Botao("Entendi, não mostrar mais", estilo = Estilo.Texto) { Anos.dispensar(ctx, ano) }
                 }
-            }
+            } }
         }
     }
-    if (editarSaldo) FolhaSaldoDaConta(banco, ano) { editarSaldo = false }
+    Enquanto(editarSaldo) { FolhaSaldoDaConta(banco, ano) { editarSaldo = false } }
 }
 
 @Composable

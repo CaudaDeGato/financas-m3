@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.documentfile.provider.DocumentFile
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkManager
@@ -585,9 +584,9 @@ class TelasTest {
     @Test
     fun etiquetaDoBackup() {
         val atv = tela.activity
-        val doc = DocumentFile.fromFile(atv.filesDir)
+        val uri = Uri.fromFile(atv.filesDir)
         fun item(nome: String, dia: Int, etiqueta: String?) =
-            ItemBackup(doc, nome, LocalDate.of(PRIMEIRO_ANO, 1, dia).atTime(9, 30), 94208, etiqueta, 42)
+            ItemBackup(uri, nome, LocalDate.of(PRIMEIRO_ANO, 1, dia).atTime(9, 30), 94208, etiqueta, 42)
         val backups = listOf(
             item("financas-x.db", 20, "antes da limpeza de dezembro"), item("automatico-x.db", 19, null),
             item("antes-do-reset-x.db", 18, null)

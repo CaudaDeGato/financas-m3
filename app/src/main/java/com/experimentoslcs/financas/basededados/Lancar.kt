@@ -2,6 +2,7 @@
 
 package com.experimentoslcs.financas.basededados
 
+import androidx.compose.animation.animateColorAsState
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -179,45 +180,47 @@ fun TelaLancar(editar: Lanc?, aoTerminar: () -> Unit) {
                         emblema = { EmblemaTema(R.drawable.ic_historico, 32.dp) }
                     ) { escolherMes = true }
                 }
-                if (tipo == "gasto") {
-                    Bloco("Forma de pagamento", folgado) {
-                        Fichas(folgado) { formas.forEach { f -> Ficha(f.nome, formaId == f.id, cor(f.cor), folga = folga(folgado), semIcone = !folgado) { formaId = f.id } } }
-                    }
-                    Bloco("Tipo de gasto", folgado) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                            val altura = if (folgado) 48.dp else 36.dp
-                            Marca("Assinatura", R.drawable.ic_assinatura, assinatura, 0, 1.2f, altura) { assinatura = it }
-                            Marca("Fixo", R.drawable.ic_fixo, fixo, 1, 0.8f, altura) { fixo = it }
-                            Marca("Supérfluo", R.drawable.ic_superfluo, superfluo, 2, 1.1f, altura) { superfluo = it }
+                Column(Modifier.deslizando(TIPOS.indexOf(tipo)), verticalArrangement = Arrangement.spacedBy(if (folgado) 12.dp else 6.dp)) {
+                    if (tipo == "gasto") {
+                        Bloco("Forma de pagamento", folgado) {
+                            Fichas(folgado) { formas.forEach { f -> Ficha(f.nome, formaId == f.id, cor(f.cor), folga = folga(folgado), semIcone = !folgado) { formaId = f.id } } }
                         }
-                    }
-                    Row(Modifier.height(56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CampoTexto(
-                            parcela, { parcela = it.filter(Char::isDigit).take(2) }, "Parcela", Modifier.weight(1f),
-                            teclado = NUMERO, fundo = Cartao
-                        )
-                        CampoTexto(de, { de = it.filter(Char::isDigit).take(2) }, "De", Modifier.weight(0.7f), teclado = NUMERO, fundo = Cartao)
-                        CampoToque(if (mesEscolhido == null) "Conta no mês" else "Conta em outro mês", if (mes.year == data.year) MESES[mes.monthValue - 1] else mesCurto(mes), Modifier.weight(1.3f)) {
-                            escolherMes = true
+                        Bloco("Tipo de gasto", folgado) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                                val altura = if (folgado) 48.dp else 36.dp
+                                Marca("Assinatura", R.drawable.ic_assinatura, assinatura, 0, 1.2f, altura) { assinatura = it }
+                                Marca("Fixo", R.drawable.ic_fixo, fixo, 1, 0.8f, altura) { fixo = it }
+                                Marca("Supérfluo", R.drawable.ic_superfluo, superfluo, 2, 1.1f, altura) { superfluo = it }
+                            }
                         }
+                        Row(Modifier.height(56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CampoTexto(
+                                parcela, { parcela = it.filter(Char::isDigit).take(2) }, "Parcela", Modifier.weight(1f),
+                                teclado = NUMERO, fundo = Cartao
+                            )
+                            CampoTexto(de, { de = it.filter(Char::isDigit).take(2) }, "De", Modifier.weight(0.7f), teclado = NUMERO, fundo = Cartao)
+                            CampoToque(if (mesEscolhido == null) "Conta no mês" else "Conta em outro mês", if (mes.year == data.year) MESES[mes.monthValue - 1] else mesCurto(mes), Modifier.weight(1.3f)) {
+                                escolherMes = true
+                            }
+                        }
+                    } else if (tipo == "investimento") {
+                        Seletor(
+                            listOf(Opcao("deposito", "Depósito", R.drawable.ic_caixinha), Opcao("resgate", "Resgate", R.drawable.ic_valor)),
+                            movimento, altura = if (folgado) 52.dp else 44.dp
+                        ) { movimento = it }
+                        Row(Modifier.height(if (folgado) 68.dp else 56.dp)) {
+                            CampoToque(
+                                "Caixinha", opcoesCaixinha.firstOrNull { it.first == caixinhaId }?.second ?: "Escolher", Modifier.fillMaxWidth(),
+                                emblema = { Emblema(R.drawable.ic_caixinha, CorInvestimento, 32.dp) }
+                            ) { escolherCaixinha = true }
+                        }
+                        CampoTexto(obs, { obs = it }, "Observação", teclado = FRASES, fundo = Cartao)
+                    } else {
+                        Bloco("Categoria", folgado) {
+                            Fichas(folgado) { catsGanho.forEach { c -> Ficha(c.nome, catGanho == c.id, cor(c.cor), folga = folga(folgado)) { catGanho = c.id } } }
+                        }
+                        CampoTexto(obs, { obs = it }, "Observação", teclado = FRASES, fundo = Cartao)
                     }
-                } else if (tipo == "investimento") {
-                    Seletor(
-                        listOf(Opcao("deposito", "Depósito", R.drawable.ic_caixinha), Opcao("resgate", "Resgate", R.drawable.ic_valor)),
-                        movimento, altura = if (folgado) 52.dp else 44.dp
-                    ) { movimento = it }
-                    Row(Modifier.height(if (folgado) 68.dp else 56.dp)) {
-                        CampoToque(
-                            "Caixinha", opcoesCaixinha.firstOrNull { it.first == caixinhaId }?.second ?: "Escolher", Modifier.fillMaxWidth(),
-                            emblema = { Emblema(R.drawable.ic_caixinha, CorInvestimento, 32.dp) }
-                        ) { escolherCaixinha = true }
-                    }
-                    CampoTexto(obs, { obs = it }, "Observação", teclado = FRASES, fundo = Cartao)
-                } else {
-                    Bloco("Categoria", folgado) {
-                        Fichas(folgado) { catsGanho.forEach { c -> Ficha(c.nome, catGanho == c.id, cor(c.cor), folga = folga(folgado)) { catGanho = c.id } } }
-                    }
-                    CampoTexto(obs, { obs = it }, "Observação", teclado = FRASES, fundo = Cartao)
                 }
             }
             Row(
@@ -238,9 +241,9 @@ fun TelaLancar(editar: Lanc?, aoTerminar: () -> Unit) {
         }
     }
 
-    if (escolherMes) FolhaMes(mes, anosParaLancar(editar), { escolherMes = false }) { mesEscolhido = it.takeIf { m -> m != YearMonth.from(data) } }
+    Enquanto(escolherMes) { FolhaMes(mes, anosParaLancar(editar), { escolherMes = false }) { mesEscolhido = it.takeIf { m -> m != YearMonth.from(data) } } }
 
-    if (escolherCaixinha) Folha({ escolherCaixinha = false }, "Caixinha", "Para criar outra, abra a aba Metas › Caixinhas.") {
+    Enquanto(escolherCaixinha) { Folha({ escolherCaixinha = false }, "Caixinha", "Para criar outra, abra a aba Metas › Caixinhas.") {
         Lista {
             opcoesCaixinha.forEachIndexed { i, (id, nome) ->
                 ItemEscolha(nome, id == caixinhaId, i, opcoesCaixinha.size) {
@@ -249,7 +252,7 @@ fun TelaLancar(editar: Lanc?, aoTerminar: () -> Unit) {
                 }
             }
         }
-    }
+    } }
 
     if (repetido) Confirmar(
         "Parece repetido", "Já existe um ${nomeTipo(tipo).lowercase()} de ${Dinheiro.txt(valor ?: 0)} em ${data.format(FmtData)}. Salvar mesmo assim?",
@@ -259,7 +262,7 @@ fun TelaLancar(editar: Lanc?, aoTerminar: () -> Unit) {
         salvar(mesmoRepetido = true)
     }
 
-    salvo?.let { s ->
+    Enquanto(salvo) { s ->
         Folha({ salvo = null }, "Gasto salvo", "${s.nome} · ${Dinheiro.txt(s.valor)} · ${nomeMes(s.mes)}") {
             s.linhas.forEach { CartaoDaMeta(it) }
             Spacer(Modifier.height(8.dp))
@@ -269,10 +272,10 @@ fun TelaLancar(editar: Lanc?, aoTerminar: () -> Unit) {
 
     if (escolherData) EscolherData(data, anosParaLancar(editar), { escolherData = false }) { data = it }
 
-    if (escolherSub) FolhaSubcategoria(banco, subId, { escolherSub = false }, editar?.subId) {
+    Enquanto(escolherSub) { FolhaSubcategoria(banco, subId, { escolherSub = false }, editar?.subId) {
         subId = it
         escolherSub = false
-    }
+    } }
 
     if (confirmarApagar && editar != null) Confirmar(
         "Apagar lançamento?", "\"${editar.descricao}\" de ${Dinheiro.txt(editar.valor)} será apagado do banco.", "Apagar",
@@ -324,9 +327,10 @@ private fun tetosDepoisDeSalvar(banco: Banco, l: Lanc): Salvo? {
 /** O valor numa linha só, num bloco na cor do tipo. */
 @Composable
 private fun CampoValor(texto: String, tipo: String, altura: Dp, aoMudar: (String) -> Unit) {
-    val c = comoTexto(corTipo(tipo))
+    val c by animateColorAsState(comoTexto(corTipo(tipo)), Ritmo.cor(), label = "valor")
+    val fundo by animateColorAsState(comoFundo(corTipo(tipo)), Ritmo.cor(), label = "fundo do valor")
     val estilo = MaterialTheme.typography.headlineMediumEmphasized
-    Surface(Modifier.fillMaxWidth().height(altura).campoDeTexto(), shape = MaterialTheme.shapes.large, color = comoFundo(corTipo(tipo)), contentColor = c) {
+    Surface(Modifier.fillMaxWidth().height(altura).campoDeTexto(), shape = MaterialTheme.shapes.large, color = fundo, contentColor = c) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("R$", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(end = 8.dp))
             BasicTextField(

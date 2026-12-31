@@ -2,6 +2,10 @@
 
 package com.experimentoslcs.financas.basededados
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
 import android.content.Context
 import android.widget.Toast
 import androidx.annotation.DrawableRes
@@ -171,7 +175,7 @@ fun Tema(conteudo: @Composable () -> Unit) {
         motionScheme = MotionScheme.expressive(),
         typography = tipografia
     ) {
-        Surface(color = Fundo, contentColor = MaterialTheme.colorScheme.onSurface, content = conteudo)
+        Surface(color = Fundo, contentColor = MaterialTheme.colorScheme.onSurface) { TrocaSuave(conteudo) }
     }
 }
 
@@ -279,6 +283,9 @@ fun SeletorTipo(sel: String, plural: Boolean = false, altura: Dp = 52.dp, aoEsco
 fun Ficha(texto: String, sel: Boolean, c: Color? = null, @DrawableRes icone: Int? = null, folga: Dp = 10.dp, semIcone: Boolean = false, aoTocar: () -> Unit) {
     val cheia = c ?: MaterialTheme.colorScheme.primary
     val tinta = if (c != null) sobre(c) else MaterialTheme.colorScheme.onPrimary
+    // Ao escolher, a cor enche a opção e os cantos se arredondam.
+    val corFundo by animateColorAsState(if (sel) cheia else Dentro, Ritmo.cor(), label = "opção")
+    val canto by animateDpAsState(if (sel) 24.dp else 12.dp, Ritmo.lugar(), label = "cantos")
     FilterChip(
         selected = sel, onClick = aoTocar,
         label = {
@@ -293,13 +300,13 @@ fun Ficha(texto: String, sel: Boolean, c: Color? = null, @DrawableRes icone: Int
                 }
             }
         },
-        shape = if (sel) CircleShape else MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(canto.coerceAtLeast(0.dp)),
         border = null,
         // Mais estreita na tela pequena, para as formas de pagamento caberem em duas linhas.
         contentPadding = if (semIcone) PaddingValues(horizontal = 3.dp) else FilterChipDefaults.ContentPadding,
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = Dentro, labelColor = MaterialTheme.colorScheme.onSurface, iconColor = Suave,
-            selectedContainerColor = cheia, selectedLabelColor = tinta, selectedLeadingIconColor = tinta
+            containerColor = corFundo, labelColor = MaterialTheme.colorScheme.onSurface, iconColor = Suave,
+            selectedContainerColor = corFundo, selectedLabelColor = tinta, selectedLeadingIconColor = tinta
         )
     )
 }
@@ -317,7 +324,7 @@ fun NavegaMes(mes: YearMonth, aoMudar: (YearMonth) -> Unit, aoAbrir: () -> Unit)
             { aoMudar(mes.minusMonths(1)) }, lado, enabled = mes > YearMonth.of(anos.first, 1), shape = MaterialTheme.shapes.large
         ) { Icone(R.drawable.ic_anterior, descricao = "Mês anterior") }
         FilledTonalButton(aoAbrir, ButtonDefaults.shapes(), Modifier.weight(1f).height(52.dp)) {
-            Text(nomeMes(mes), style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
+            Text(nomeMes(mes), Modifier.deslizando(mes), style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
             Spacer(Modifier.width(4.dp))
             Icone(R.drawable.ic_abrir, Modifier.size(20.dp))
         }
@@ -435,11 +442,12 @@ fun Secao(titulo: String, sub: String? = null, conteudo: @Composable ColumnScope
 
 /** Valor grande com rótulo: o destaque da tela. */
 @Composable
-fun Destacado(rotulo: String, valor: String, fundo: Color, tinta: Color, sub: String? = null, modifier: Modifier = Modifier) {
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLargeIncreased, color = fundo, contentColor = tinta) {
+fun Destacado(rotulo: String, valor: Long, fundo: Color, tinta: Color, sub: String? = null, modifier: Modifier = Modifier) {
+    val cheia by animateColorAsState(fundo, Ritmo.cor(), label = "destacado")
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLargeIncreased, color = cheia, contentColor = tinta) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 22.dp)) {
             Text(rotulo, style = MaterialTheme.typography.titleMedium)
-            ValorQueCabe(valor, MaterialTheme.typography.displayMediumEmphasized, Modifier.padding(top = 2.dp))
+            ValorQueCabe(Dinheiro.txt(contando(valor)), MaterialTheme.typography.displayMediumEmphasized, Modifier.padding(top = 2.dp))
             if (sub != null) Text(sub, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
         }
     }
@@ -489,17 +497,18 @@ class AvisoSaldo(val texto: String, @DrawableRes val icone: Int, val aoTocar: ((
 @Composable
 fun CartaoSaldo(rotulo: String, valor: Long, avisos: List<AvisoSaldo>) {
     val tema = MaterialTheme.colorScheme
+    val fundo by animateColorAsState(if (valor < 0) tema.errorContainer else tema.primaryContainer, Ritmo.cor(), label = "saldo")
     val tinta = if (valor < 0) tema.onErrorContainer else tema.onPrimaryContainer
     Surface(
         Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.largeIncreased,
-        color = if (valor < 0) tema.errorContainer else tema.primaryContainer, contentColor = tinta
+        color = fundo, contentColor = tinta
     ) {
         Column(Modifier.padding(vertical = 14.dp)) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icone(R.drawable.ic_valor, Modifier.size(18.dp), tinta)
                 Text(rotulo, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
             }
-            ValorQueCabe(Dinheiro.txt(valor), MaterialTheme.typography.titleLargeEmphasized, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), tinta)
+            ValorQueCabe(Dinheiro.txt(contando(valor)), MaterialTheme.typography.titleLargeEmphasized, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), tinta)
             if (avisos.isNotEmpty()) HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp), color = tinta.copy(alpha = 0.2f))
             avisos.forEach { a ->
                 Row(
@@ -625,13 +634,14 @@ fun Modifier.fechaTecladoAoTocarFora(): Modifier {
 /** Folha que sobe de baixo (listas de escolha e formulários curtos). */
 @Composable
 fun Folha(aoFechar: () -> Unit, titulo: String, sub: String? = null, conteudo: @Composable ColumnScope.() -> Unit) {
+    val folha = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = aoFechar,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = folha,
         containerColor = Fundo
     ) {
         Column(
-            Modifier.fillMaxWidth().fechaTecladoAoTocarFora().imePadding().verticalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().descendoAoSair(folha).fechaTecladoAoTocarFora().imePadding().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
         ) {
             Text(titulo, style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(horizontal = 8.dp))
@@ -696,10 +706,8 @@ fun Confirmar(
 /** Barra de uma meta: quanto do teto já foi (ou quanto do mínimo já chegou). */
 @Composable
 fun BarraMeta(fracao: Double, c: Color, fundo: Color = Dentro) = Box(
-    Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(fundo)
-) {
-    if (fracao > 0) Box(Modifier.fillMaxWidth(fracao.coerceIn(0.03, 1.0).toFloat()).fillMaxHeight().clip(CircleShape).background(c))
-}
+    Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(fundo).enchendo(fracao, c)
+)
 
 /** Rosca com o total no meio e legenda embaixo (nome, valor e %). */
 @Composable
@@ -708,14 +716,15 @@ fun Rosca(fatias: List<Fatia>, vazio: String, icones: Boolean = false, aoTocar: 
     val total = partes.sumOf { it.valor }
     if (total <= 0L) return Vazio(vazio)
     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(196.dp)) {
+        val anel = crescer(partes)
+        Canvas(Modifier.size(196.dp).then(anel.modifier)) {
             val grossura = 24.dp.toPx()
             val lado = size.minDimension - grossura
             // Um vão pequeno separa as fatias; as muito finas ficam só com o traço mínimo, sem mudar a proporção.
             val vao = if (partes.size > 1) 3f else 0f
             var inicio = -90f
             partes.forEach { f ->
-                val arco = 360f * f.valor / total
+                val arco = 360f * f.valor / total * anel.parte
                 drawArc(
                     color = noGrafico(cor(f.cor)), startAngle = inicio + vao / 2, sweepAngle = maxOf(arco - vao, 1f), useCenter = false,
                     topLeft = Offset(grossura / 2, grossura / 2), size = Size(lado, lado), style = Stroke(grossura)
@@ -764,5 +773,8 @@ fun BolinhaCor(c: Color, sel: Boolean, tam: Dp = 44.dp, aoTocar: () -> Unit) {
     Box(
         Modifier.size(tam).clip(if (sel) MaterialShapes.Cookie9Sided.toShape() else CircleShape).background(c).clickable(onClick = aoTocar),
         contentAlignment = Alignment.Center
-    ) { if (sel) Icone(R.drawable.ic_ok, Modifier.size(tam * 0.5f), sobre(c)) }
+    ) {
+        val forca by animateFloatAsState(if (sel) 1f else 0f, Ritmo.lugar(), label = "cor escolhida")
+        if (forca > 0f) Icone(R.drawable.ic_ok, Modifier.size(tam * 0.5f).graphicsLayer { scaleX = forca; scaleY = forca }, sobre(c))
+    }
 }

@@ -2,6 +2,7 @@
 
 package com.experimentoslcs.financas.basededados
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
@@ -59,16 +60,18 @@ fun TelaIndicadores(mes: YearMonth, aoMudarMes: (YearMonth) -> Unit, detalhe: Lo
             Seletor(listOf(Opcao("mes", "Mês"), Opcao("ano", "Ano ${mes.year}")), aba) { aba = it }
             Spacer(Modifier.height(12.dp))
             AvisoDoAno(banco, mes.year)
-            if (aba == "mes") {
-                NavegaMes(mes, aoMudarMes) { escolherMes = true }
-                Spacer(Modifier.height(12.dp))
-                AbaMes(banco, mes, cats, formas) { aoDetalhe(it) }
-            } else {
-                AbaAno(banco, cats, mes.year)
+            Column(Modifier.deslizando(if (aba == "mes") 0 else 1)) {
+                if (aba == "mes") {
+                    NavegaMes(mes, aoMudarMes) { escolherMes = true }
+                    Spacer(Modifier.height(12.dp))
+                    Column(Modifier.deslizando(mes)) { AbaMes(banco, mes, cats, formas) { aoDetalhe(it) } }
+                } else {
+                    Column(Modifier.deslizando(mes.year)) { AbaAno(banco, cats, mes.year) }
+                }
             }
         }
     }
-    if (escolherMes) FolhaMes(mes, anosDoApp(), { escolherMes = false }, aoMudarMes)
+    Enquanto(escolherMes) { FolhaMes(mes, anosDoApp(), { escolherMes = false }, aoMudarMes) }
 }
 
 /**
@@ -92,7 +95,7 @@ private fun Resumo(banco: Banco, rotulo: String, mes: YearMonth, anterior: Long,
         Kpi("Gasto", Dinheiro.txt(t.gasto), Modifier.weight(1f), CorRuim, R.drawable.ic_gasto, Cartao)
     }
     if (t.depositado > 0) Kpi("Guardado", Dinheiro.txt(t.depositado), Modifier.fillMaxWidth().padding(bottom = 8.dp), comoTexto(CorInvestimento), R.drawable.ic_caixinha, Cartao)
-    if (editar) FolhaSaldoDaConta(banco, mes.year) { editar = false }
+    Enquanto(editar) { FolhaSaldoDaConta(banco, mes.year) { editar = false } }
 }
 
 /** Avisa que os gastos passaram do recebido e o mês só fecha por causa do saldo que veio de antes ou de um saque. */
@@ -322,7 +325,7 @@ private fun DetalheCategoria(
     val doMes = todos.sumOf { it.valor }
     val base = cor(c?.cor)
     Destacado(
-        nomeMes(mes), Dinheiro.txt(total), comoFundo(base), comoTexto(base),
+        nomeMes(mes), total, comoFundo(base), comoTexto(base),
         if (doMes > 0) pct(total.toDouble() / doMes) + " do gasto do mês" else null
     )
     Spacer(Modifier.height(12.dp))
@@ -407,14 +410,15 @@ private fun AbaAno(banco: Banco, cats: Map<Long, Categoria>, qual: Int) {
             return@Secao
         }
         val maximo = maxOf(rec.max(), gas.max(), 1L)
-        Canvas(Modifier.fillMaxWidth().height(168.dp)) {
+        val barras = crescer(rec.asList() + gas.asList())
+        Canvas(Modifier.fillMaxWidth().height(168.dp).then(barras.modifier)) {
             val grupo = size.width / 12f
             val barra = grupo * 0.36f
             val raio = CornerRadius(barra / 2)
             for (i in 0 until 12) {
                 val x = grupo * i + grupo * 0.1f
-                val hr = size.height * rec[i] / maximo
-                val hg = size.height * gas[i] / maximo
+                val hr = size.height * rec[i] / maximo * barras.parte
+                val hg = size.height * gas[i] / maximo * barras.parte
                 drawRoundRect(CorGanho, Offset(x, size.height - hr), Size(barra, hr), raio)
                 drawRoundRect(CorGasto, Offset(x + barra + grupo * 0.08f, size.height - hg), Size(barra, hg), raio)
             }
@@ -492,7 +496,8 @@ private fun CategoriasNoAno(gastos: List<Lanc>, cats: Map<Long, Categoria>) {
         val apagada by animateColorAsState(if (sel == null) Color.Transparent else Cartao.copy(alpha = 0.82f), label = "apagada")
         if (modo == "mapa") MapaDeCalor(ordem.map { it.key }, porMes, { cats[it]?.nome ?: "Sem categoria" }, corDe, sel) { sel = if (sel == it) null else it }
         else {
-            Canvas(Modifier.fillMaxWidth().height(180.dp)) {
+            val barras = crescer(porMes.asList())
+            Canvas(Modifier.fillMaxWidth().height(180.dp).then(barras.modifier)) {
                 val grupo = size.width / 12f
                 val barra = grupo * 0.66f
                 val raio = CornerRadius(4.dp.toPx())
@@ -502,7 +507,7 @@ private fun CategoriasNoAno(gastos: List<Lanc>, cats: Map<Long, Categoria>) {
                     ordem.forEach { (id, _) ->
                         val valor = porMes[m][id] ?: 0L
                         if (valor > 0) {
-                            val h = size.height * valor / maximo
+                            val h = size.height * valor / maximo * barras.parte
                             topo -= h
                             val canto = Offset(grupo * m + grupo * 0.17f, topo)
                             val tam = Size(barra, maxOf(h - vao, 1f))
@@ -527,7 +532,7 @@ private fun CategoriasNoAno(gastos: List<Lanc>, cats: Map<Long, Categoria>) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(Dinheiro.txt(valor), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.onSurface)
                             // Setinha: mostra que dá para tocar e abrir os 12 meses da categoria.
-                            Icone(R.drawable.ic_abrir, Modifier.padding(start = 4.dp).rotate(if (ativo) 180f else 0f), Suave)
+                            Icone(R.drawable.ic_abrir, Modifier.padding(start = 4.dp).rotate(animateFloatAsState(if (ativo) 180f else 0f, Ritmo.lugar(), label = "setinha").value), Suave)
                         }
                     }
                 ) { sel = if (ativo) null else id }
@@ -563,7 +568,7 @@ private fun porForma(gastos: List<Lanc>, formas: Map<Long, Item>): List<Fatia> =
 private fun Duas(rotA: String, a: Long, corA: Color, rotB: String, b: Long, corB: Color) {
     val total = a + b
     if (total <= 0L) return Vazio("Nenhum gasto neste mês ainda.")
-    Row(Modifier.fillMaxWidth().height(28.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().height(28.dp).abrindo(a to b), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf(a to corA, b to corB).filter { it.first > 0 }.forEach { (x, c) ->
             Box(Modifier.weight(x.toFloat()).widthIn(min = 8.dp).fillMaxHeight().clip(MaterialTheme.shapes.medium).background(c))
         }

@@ -1,0 +1,242 @@
+package com.experimentoslcs.financas.basededados
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import androidx.activity.compose.setContent
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkManager
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Uma pasta do Android de mentira, que conta as perguntas feitas pela linha principal (as que travariam a tela). */
+class PastaDeTeste : ContentProvider() {
+    companion object {
+        const val AUTORIDADE = "pasta.de.teste"
+        lateinit var raiz: File
+        val naTela = AtomicInteger()
+        val total = AtomicInteger()
+    }
+
+    private fun arquivo(id: String) = if (id == "raiz") raiz else File(raiz, id.removePrefix("raiz/"))
+
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
+        total.incrementAndGet()
+        if (Looper.myLooper() == Looper.getMainLooper()) naTela.incrementAndGet()
+        val id = DocumentsContract.getDocumentId(uri)
+        val ids = if (uri.lastPathSegment == "children") arquivo(id).listFiles()!!.map { "$id/${it.name}" } else listOf(id)
+        return MatrixCursor(projection!!).also { c ->
+            ids.forEach { i ->
+                val f = arquivo(i)
+                c.addRow(projection.map { coluna ->
+                    when (coluna) {
+                        Document.COLUMN_DOCUMENT_ID -> i
+                        Document.COLUMN_DISPLAY_NAME -> f.name
+                        Document.COLUMN_MIME_TYPE -> if (f.isDirectory) Document.MIME_TYPE_DIR else "application/octet-stream"
+                        Document.COLUMN_SIZE -> f.length()
+                        Document.COLUMN_LAST_MODIFIED -> f.lastModified()
+                        else -> Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_WRITE or Document.FLAG_DIR_SUPPORTS_CREATE
+                    }
+                })
+            }
+        }
+    }
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        val f = arquivo(DocumentsContract.getDocumentId(@Suppress("DEPRECATION") extras!!.getParcelable<Uri>("uri")!!))
+        val certo = if (method == "android:deleteDocument") f.delete() else f.renameTo(File(f.parentFile, extras.getString(Document.COLUMN_DISPLAY_NAME)!!))
+        check(certo)
+        return Bundle()
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(arquivo(DocumentsContract.getDocumentId(uri)), ParcelFileDescriptor.parseMode(mode))
+
+    override fun onCreate() = true
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+}
+
+/** A abertura dos Ajustes sem esperar pela pasta, e as animações. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "pt-rBR-w411dp-h914dp-420dpi")
+class AnimacoesTest {
+    @get:Rule(order = 0)
+    val preparo = object : ExternalResource() {
+        override fun before() {
+            relogio = { LocalDate.of(2026, 12, 24) }
+            if (!WorkManager.isInitialized()) WorkManager.initialize(ApplicationProvider.getApplicationContext<Context>(), Configuration.Builder().build())
+        }
+
+        override fun after() {
+            relogio = LocalDate::now
+        }
+    }
+
+    @get:Rule(order = 1)
+    val tela = createAndroidComposeRule<MainActivity>()
+
+    private fun abrir(aba: String): File {
+        val atv = tela.activity
+        val arquivo = File(atv.filesDir, Banco.NOME_ARQUIVO)
+        AnimacoesTest::class.java.getResourceAsStream("/teste.db")!!.use { e -> arquivo.outputStream().use { e.copyTo(it) } }
+        App.prefs(atv).edit().putBoolean("pediuNotificacao", true).apply()
+        tela.runOnUiThread {
+            App.banco = Banco(arquivo)
+            App.trocarTema(atv, "claro")
+            atv.setContent { Tema { TelaPrincipal(aba) } }
+        }
+        tela.waitForIdle()
+        return arquivo
+    }
+
+    /** A tela como está, sem esperar a animação acabar (a imagem do Roborazzi espera). */
+    private fun quadro(nome: String) = tela.runOnUiThread {
+        val raiz = tela.activity.window.decorView
+        val imagem = Bitmap.createBitmap(raiz.width, raiz.height, Bitmap.Config.ARGB_8888)
+        raiz.draw(Canvas(imagem))
+        File("build/telas").mkdirs()
+        File("build/telas/$nome.png").outputStream().use { imagem.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Uma pasta com [quantos] backups, já escolhida no app. */
+    private fun pastaCom(quantos: Int) {
+        val ctx = tela.activity
+        val raiz = File(ctx.cacheDir, "pasta").also { it.deleteRecursively() }
+        val backups = File(raiz, BuildConfig.PASTA_BACKUPS).also { it.mkdirs() }
+        val banco = File(ctx.cacheDir, "modelo.db")
+        AnimacoesTest::class.java.getResourceAsStream("/teste.db")!!.use { e -> banco.outputStream().use { e.copyTo(it) } }
+        for (i in 1..quantos) banco.copyTo(File(backups, "automatico-2027-%02d-%02d-120000%s.db".format((i - 1) / 28 + 1, (i - 1) % 28 + 1, if (i == quantos) "--final" else "")))
+        File(backups, "anotacoes.txt").writeText("não é backup")
+        PastaDeTeste.raiz = raiz
+        Robolectric.buildContentProvider(PastaDeTeste::class.java).create(PastaDeTeste.AUTORIDADE)
+        val uri = DocumentsContract.buildTreeDocumentUri(PastaDeTeste.AUTORIDADE, "raiz")
+        ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        App.prefs(ctx).edit().putString("arvore", uri.toString()).commit()
+        PastaDeTeste.naTela.set(0)
+        PastaDeTeste.total.set(0)
+    }
+
+    @Test
+    fun ajustesNaoEsperamAPasta() {
+        pastaCom(40)
+        abrir("form")
+        tela.onAllNodesWithText("Ajustes").onLast().performClick()
+        tela.waitForIdle()
+        tela.waitUntil(10_000) { Backup.lista != null }
+        tela.waitForIdle()
+        assertEquals("perguntas à pasta que travariam a tela", 0, PastaDeTeste.naTela.get())
+        assertTrue("perguntas demais: ${PastaDeTeste.total.get()}", PastaDeTeste.total.get() < 10)
+        val lista = Backup.lista!!
+        assertEquals(40, lista.size)
+        assertEquals("final", lista.first().etiqueta)
+        assertTrue(lista.all { it.automatico && it.bytes > 0 && it.lancamentos != null })
+        // Todos chegam à tela, do mais novo ao mais antigo.
+        tela.onNodeWithText("Backups na pasta (40)").performScrollTo()
+        captureScreenRoboImage("build/telas/90-ajustes-backups.png")
+        tela.onNodeWithText("01/01/2027 às 12:00").performScrollTo().assertExists()
+        // O arquivo da lista é o de verdade: dá para excluir.
+        assertTrue(Backup.excluir(tela.activity, lista.first()))
+        tela.runOnUiThread { App.versao++ }
+        tela.waitForIdle()
+        tela.waitUntil(10_000) { Backup.lista?.size == 39 }
+        tela.runOnUiThread { Backup.esquecer() }
+    }
+
+    /** Fechando, a folha desce em vez de sumir, e um segundo toque no botão não repete a ação. */
+    @Test
+    fun folhaDesceEIgnoraOSegundoToque() {
+        var aberta by mutableStateOf(true)
+        var toques = 0
+        tela.runOnUiThread {
+            tela.activity.setContent {
+                Tema { Enquanto(aberta) { Folha({ aberta = false }, "Folha de teste") { Text("x"); Botao("Salvar teste") { toques++; aberta = false } } } }
+            }
+        }
+        tela.waitForIdle()
+        repeat(2) { vez ->
+            tela.mainClock.autoAdvance = false
+            tela.onNodeWithText("Salvar teste").performTouchInput { click() }
+            tela.mainClock.advanceTimeBy(64)
+            tela.onNodeWithText("Folha de teste").assertExists()
+            tela.onNodeWithText("Salvar teste").performTouchInput { click() }
+            tela.mainClock.autoAdvance = true
+            tela.waitForIdle()
+            assertEquals(vez + 1, toques)
+            tela.onNodeWithText("Folha de teste").assertDoesNotExist()
+            aberta = true
+            tela.waitForIdle()
+            tela.onNodeWithText("Folha de teste").assertExists()
+        }
+    }
+
+    /** Imagens do meio das animações, e o fim delas igual à tela parada. */
+    @Test
+    fun quadros() {
+        abrir("form")
+        fun passo(nome: String, acao: () -> Unit) {
+            tela.mainClock.autoAdvance = false
+            acao()
+            // Nos testes a tela só é desenhada quando se pede, e a troca de tema fotografa a tela antiga.
+            repeat(3) {
+                tela.mainClock.advanceTimeBy(16)
+                quadro("9$nome-0")
+            }
+            listOf(48L, 64L, 96L).forEachIndexed { i, ms ->
+                tela.mainClock.advanceTimeBy(ms)
+                quadro("9$nome-$i")
+            }
+            tela.mainClock.autoAdvance = true
+            tela.waitForIdle()
+            captureScreenRoboImage("build/telas/9$nome-fim.png")
+        }
+        passo("1-aba") { tela.onAllNodesWithText("Indicadores").onLast().performClick() }
+        tela.onNodeWithText("Gastos por categoria").performScrollTo()
+        tela.waitForIdle()
+        passo("2-mes") { tela.onAllNodesWithText("Lista").onLast().performClick() }
+        tela.onAllNodesWithText("Ajustes").onLast().performClick()
+        tela.waitForIdle()
+        passo("3-tema") { tela.onAllNodesWithText("Escuro", substring = true).onFirst().performClick() }
+        assertTrue(App.escuro)
+        passo("4-cor") { tela.onNodeWithText("Violeta").performClick() }
+        assertEquals("Violeta", App.destaque.nome)
+    }
+}

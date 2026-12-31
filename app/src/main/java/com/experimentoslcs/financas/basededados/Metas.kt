@@ -35,7 +35,7 @@ fun TelaMetas(mes: YearMonth, aoMudarMes: (YearMonth) -> Unit) {
             listOf(Opcao("metas", "Metas", R.drawable.ic_metas), Opcao("caixinhas", "Caixinhas", R.drawable.ic_caixinha)), parte
         ) { parte = it }
         Spacer(Modifier.height(12.dp))
-        if (parte == "metas") ParteMetas(banco, mes, aoMudarMes) else ParteCaixinhas(banco)
+        Column(Modifier.deslizando(if (parte == "metas") 0 else 1)) { if (parte == "metas") ParteMetas(banco, mes, aoMudarMes) else ParteCaixinhas(banco) }
     }
 }
 
@@ -124,46 +124,50 @@ private fun ParteMetas(banco: Banco, mes: YearMonth, aoMudarMes: (YearMonth) -> 
     AvisoDoAno(banco, mes.year)
     NavegaMes(mes, aoMudarMes) { escolherMes = true }
     Spacer(Modifier.height(12.dp))
-    if (m.linhas.isEmpty()) CartaoM3 { Vazio("Nenhuma meta neste mês. Comece por um teto para a categoria em que você mais gasta.") }
-    else TopoMetas(m, Cartao)
+    Column(Modifier.deslizando(mes)) {
+        if (m.linhas.isEmpty()) CartaoM3 { Vazio("Nenhuma meta neste mês. Comece por um teto para a categoria em que você mais gasta.") }
+        else TopoMetas(m, Cartao)
 
-    GRUPOS_METAS.forEach { (titulo, tipos) ->
-        val linhas = m.porTipo(*tipos.toTypedArray()).sortedBy { tipos.indexOf(it.meta.tipo) }
-        if (linhas.isNotEmpty()) {
-            TituloGrupo(titulo)
-            linhas.forEach { l -> CartaoDaMeta(l) { editando = l.meta } }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    MetasDoAnoNovo(banco, mes.year)
-    Botao("Nova meta", icone = R.drawable.ic_mais) { escolherTipo = true }
-
-    // Emprestar só faz sentido com dois tetos de categoria no mês.
-    if (m.porTipo("categoria").size > 1 || m.emprestimos.isNotEmpty()) {
-        TituloGrupo("Emprestar teto")
-        Text(
-            "O valor sai do teto de uma categoria e entra no de outra só neste mês. O teto do mês não muda.",
-            style = MaterialTheme.typography.bodyMedium, color = Suave, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 10.dp)
-        )
-        if (m.emprestimos.isNotEmpty()) Lista(Modifier.padding(bottom = 8.dp)) {
-            m.emprestimos.forEachIndexed { i, e ->
-                ItemLista(
-                    "${e.de} para ${e.para}", i, m.emprestimos.size, sub = e.aviso, linhas = 2,
-                    esquerda = { Emblema(R.drawable.ic_troca, if (e.aviso == null) CorGanho else CorAtencao) },
-                    direita = { Text(Dinheiro.txt(e.valeu), style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.onSurface) }
-                ) { emprestimo = e.e }
+        GRUPOS_METAS.forEach { (titulo, tipos) ->
+            val linhas = m.porTipo(*tipos.toTypedArray()).sortedBy { tipos.indexOf(it.meta.tipo) }
+            if (linhas.isNotEmpty()) {
+                TituloGrupo(titulo)
+                linhas.forEach { l -> CartaoDaMeta(l) { editando = l.meta } }
             }
         }
-        Botao("Emprestar teto", estilo = Estilo.Tonal, icone = R.drawable.ic_troca) { emprestimo = Emprestimo(0, mes, 0, 0, 0) }
+        Spacer(Modifier.height(8.dp))
+        MetasDoAnoNovo(banco, mes.year)
+        Botao("Nova meta", icone = R.drawable.ic_mais) { escolherTipo = true }
+
+        // Emprestar só faz sentido com dois tetos de categoria no mês.
+        if (m.porTipo("categoria").size > 1 || m.emprestimos.isNotEmpty()) {
+            TituloGrupo("Emprestar teto")
+            Text(
+                "O valor sai do teto de uma categoria e entra no de outra só neste mês. O teto do mês não muda.",
+                style = MaterialTheme.typography.bodyMedium, color = Suave, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 10.dp)
+            )
+            if (m.emprestimos.isNotEmpty()) Lista(Modifier.padding(bottom = 8.dp)) {
+                m.emprestimos.forEachIndexed { i, e ->
+                    ItemLista(
+                        "${e.de} para ${e.para}", i, m.emprestimos.size, sub = e.aviso, linhas = 2,
+                        esquerda = { Emblema(R.drawable.ic_troca, if (e.aviso == null) CorGanho else CorAtencao) },
+                        direita = { Text(Dinheiro.txt(e.valeu), style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.onSurface) }
+                    ) { emprestimo = e.e }
+                }
+            }
+            Botao("Emprestar teto", estilo = Estilo.Tonal, icone = R.drawable.ic_troca) { emprestimo = Emprestimo(0, mes, 0, 0, 0) }
+        }
     }
 
-    if (escolherMes) FolhaMes(mes, anosDoApp(), { escolherMes = false }, aoMudarMes)
-    if (escolherTipo) FolhaNovaMeta(banco, mes.year, { escolherTipo = false }) {
-        escolherTipo = false
-        editando = it
+    Enquanto(escolherMes) { FolhaMes(mes, anosDoApp(), { escolherMes = false }, aoMudarMes) }
+    Enquanto(escolherTipo) {
+        FolhaNovaMeta(banco, mes.year, { escolherTipo = false }) {
+            escolherTipo = false
+            editando = it
+        }
     }
-    editando?.let { EditorMeta(banco, it, mes) { editando = null } }
-    emprestimo?.let { EditorEmprestimo(banco, it, m) { emprestimo = null } }
+    Enquanto(editando) { EditorMeta(banco, it, mes) { editando = null } }
+    Enquanto(emprestimo) { EditorEmprestimo(banco, it, m) { emprestimo = null } }
 }
 
 /** O que ainda não tem meta, para escolher. Uma meta que só vale em outro mês abre do jeito que está. */
@@ -363,7 +367,7 @@ private fun ParteCaixinhas(banco: Banco) {
     var nova by remember { mutableStateOf(false) }
     val c = CorInvestimento
     Destacado(
-        "Total nas caixinhas", Dinheiro.txt(r.total), comoFundo(c), comoTexto(c),
+        "Total nas caixinhas", r.total, comoFundo(c), comoTexto(c),
         "Saldo inicial mais depósitos, menos resgates, até ${MESES[r.ate.monthValue - 1].lowercase()}"
     )
     Spacer(Modifier.height(12.dp))
@@ -382,8 +386,8 @@ private fun ParteCaixinhas(banco: Banco) {
             }
         }
     }
-    if (nova) EditorCaixinha(banco, Caixinha(nome = ""), r) { nova = false }
-    editando?.let { EditorCaixinha(banco, it.x, r) { editando = null } }
+    Enquanto(nova) { EditorCaixinha(banco, Caixinha(nome = ""), r) { nova = false } }
+    Enquanto(editando) { EditorCaixinha(banco, it.x, r) { editando = null } }
 }
 
 @Composable

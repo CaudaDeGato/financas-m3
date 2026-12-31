@@ -74,7 +74,11 @@ fun Raiz() {
         } catch (e: Exception) {
             "erro:" + e.message
         }
-        if (estado == null) runCatching { Backup.automaticoDoDia(ctx) }
+        if (estado == null) {
+            runCatching { Backup.automaticoDoDia(ctx) }
+            // Já deixa a lista de backups pronta para os Ajustes.
+            Backup.atualizar(ctx)
+        }
     }
     when {
         App.banco != null && estado == null -> TelaPrincipal()
@@ -107,7 +111,7 @@ fun TelaPasta(motivo: String?, aoPronto: () -> Unit) {
         }
     ) { margens ->
         Column(
-            Modifier.fillMaxSize().padding(margens).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 32.dp),
+            Modifier.fillMaxSize().padding(margens).deslizando(0, aoAbrir = true).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             EmblemaTema(R.drawable.ic_pasta, 96.dp)

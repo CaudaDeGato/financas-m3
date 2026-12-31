@@ -8,6 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -17,6 +22,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
@@ -26,7 +35,7 @@ import java.util.concurrent.TimeUnit
 
 /** Um backup na subpasta Backups: arquivo, data e hora em que foi feito e tamanho. */
 class ItemBackup(
-    val doc: DocumentFile, val nome: String, val quando: LocalDateTime, val bytes: Long,
+    val uri: Uri, val nome: String, val quando: LocalDateTime, val bytes: Long,
     val etiqueta: String?, val lancamentos: Int?
 ) {
     val automatico get() = nome.startsWith("automatico-")
@@ -64,20 +73,56 @@ object Backup {
         return doc
     }
 
-    /** Backups da pasta, do mais novo para o mais antigo. A data vem do nome; se não houver, da última modificação. */
+    /** Os backups da pasta já lidos, para os Ajustes abrirem sem esperar por ela. null: ainda não lidos. */
+    var lista by mutableStateOf<List<ItemBackup>?>(null)
+        private set
+    private val leitura = Mutex()
+
+    /** Lê a pasta fora da tela: cada pergunta ao Android sobre um arquivo demora, e travaria a abertura dos Ajustes. */
+    suspend fun atualizar(ctx: Context) = leitura.withLock {
+        lista = withContext(Dispatchers.IO) { runCatching { listar(ctx) }.getOrDefault(emptyList()) }
+    }
+
+    /** Ao trocar de pasta, a lista da antiga deixa de valer. */
+    fun esquecer() {
+        lista = null
+    }
+
+    private class NaPasta(val uri: Uri, val nome: String, val tipo: String, val bytes: Long, val mudou: Long)
+
+    /** Tudo o que há numa pasta, com nome, tamanho e data, numa pergunta só ao Android. */
+    private fun conteudo(ctx: Context, pasta: Uri): List<NaPasta> {
+        val filhos = DocumentsContract.buildChildDocumentsUriUsingTree(pasta, DocumentsContract.getDocumentId(pasta))
+        val colunas = arrayOf(
+            Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED
+        )
+        val saida = ArrayList<NaPasta>()
+        ctx.contentResolver.query(filhos, colunas, null, null, null)?.use { c ->
+            while (c.moveToNext()) saida.add(
+                NaPasta(
+                    DocumentsContract.buildDocumentUriUsingTree(pasta, c.getString(0)), c.getString(1) ?: "?", c.getString(2) ?: "",
+                    if (c.isNull(3)) 0 else c.getLong(3), if (c.isNull(4)) 0 else c.getLong(4)
+                )
+            )
+        }
+        return saida
+    }
+
     /**
      * Backups da pasta, do mais novo para o mais antigo. A data vem do nome; se não houver, da última modificação.
      * Nome: prefixo-AAAA-MM-DD-HHmmss[--etiqueta].db. O nº de lançamentos é guardado no celular para não reler.
      */
     fun listar(ctx: Context): List<ItemBackup> {
         val p = App.prefs(ctx)
-        return pasta(ctx).listFiles().filter { it.isFile && (it.name ?: "").endsWith(".db") }.map { d ->
-            val nome = d.name ?: "?"
+        val raiz = App.pasta(ctx) ?: return emptyList()
+        val pasta = conteudo(ctx, raiz.uri).firstOrNull { it.nome == BuildConfig.PASTA_BACKUPS && it.tipo == Document.MIME_TYPE_DIR } ?: return emptyList()
+        return conteudo(ctx, pasta.uri).filter { it.tipo != Document.MIME_TYPE_DIR && it.nome.endsWith(".db") }.map { d ->
+            val nome = d.nome
             val doNome = NO_NOME.find(nome)?.value?.let { runCatching { LocalDateTime.parse(it, FMT) }.getOrNull() }
-            val quando = doNome ?: LocalDateTime.ofInstant(Instant.ofEpochMilli(d.lastModified()), ZoneId.systemDefault())
+            val quando = doNome ?: LocalDateTime.ofInstant(Instant.ofEpochMilli(d.mudou), ZoneId.systemDefault())
             val etiqueta = nome.removeSuffix(".db").substringAfter("--", "").ifBlank { null }
                 ?.takeUnless { ETIQUETA_DO_RESET.matches(it) }
-            val bytes = d.length()
+            val bytes = d.bytes
             val chave = "qtd:" + (doNome?.format(FMT) ?: nome) + ":" + bytes
             var qtd: Int? = p.getInt(chave, -1).takeIf { it >= 0 }
             if (qtd == null) {
@@ -88,15 +133,16 @@ object Backup {
                 }.getOrNull()
                 if (qtd != null) p.edit().putInt(chave, qtd).apply()
             }
-            ItemBackup(d, nome, quando, bytes, etiqueta, qtd)
+            ItemBackup(d.uri, nome, quando, bytes, etiqueta, qtd)
         }.sortedByDescending { it.quando }
     }
 
     /** Põe (ou tira, se vazia) a etiqueta no nome do arquivo. */
-    fun etiquetar(item: ItemBackup, etiqueta: String): Boolean {
+    fun etiquetar(ctx: Context, item: ItemBackup, etiqueta: String): Boolean {
         val limpa = etiqueta.replace(Regex("[\\\\/:*?\"<>|]"), " ").replace(Regex("\\s+"), " ").trim().take(40)
         val base = item.nome.removeSuffix(".db").substringBefore("--")
-        return item.doc.renameTo(base + (if (limpa.isEmpty()) "" else "--$limpa") + ".db")
+        val novo = base + (if (limpa.isEmpty()) "" else "--$limpa") + ".db"
+        return runCatching { DocumentsContract.renameDocument(ctx.contentResolver, item.uri, novo) != null }.getOrDefault(false)
     }
 
     /** Backup automático: um por dia, ao abrir o app. */
@@ -109,16 +155,17 @@ object Backup {
         p.edit().putString("autoDia", hoje).apply()
     }
 
-    fun compartilhar(ctx: Context, doc: DocumentFile) {
+    fun compartilhar(ctx: Context, uri: Uri, nome: String?) {
         val envio = Intent(Intent.ACTION_SEND)
             .setType("application/octet-stream")
-            .putExtra(Intent.EXTRA_STREAM, doc.uri)
-            .putExtra(Intent.EXTRA_SUBJECT, doc.name)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_SUBJECT, nome)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ctx.startActivity(Intent.createChooser(envio, "Enviar backup"))
     }
 
-    fun excluir(doc: DocumentFile): Boolean = doc.delete()
+    fun excluir(ctx: Context, item: ItemBackup): Boolean =
+        runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, item.uri) }.getOrDefault(false)
 
     const val MAIS_NOVO = "Esse backup foi feito por uma versão mais nova do app. Atualize este app e restaure de novo."
 

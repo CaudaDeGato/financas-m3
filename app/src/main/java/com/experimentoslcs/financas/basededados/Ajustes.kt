@@ -2,6 +2,9 @@
 
 package com.experimentoslcs.financas.basededados
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,8 +56,8 @@ private fun Nota(texto: String) = Text(
 
 /** Os backups da pasta; a etiqueta aparece num chip na cor de destaque. */
 @Composable
-fun ListaBackups(backups: List<ItemBackup>, aoTocar: (ItemBackup) -> Unit) = Lista {
-    backups.forEachIndexed { i, b ->
+fun ListaBackups(backups: List<ItemBackup>, mostrar: Int = backups.size, aoTocar: (ItemBackup) -> Unit) = Lista {
+    backups.take(mostrar).forEachIndexed { i, b ->
         ItemLista(
             quando(b), i, backups.size, sub = detalheBackup(b), chip = b.etiqueta, direita = { Seta() },
             esquerda = { EmblemaTema(if (b.etiqueta != null) R.drawable.ic_etiqueta else R.drawable.ic_historico) }
@@ -69,6 +72,10 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
     val v = App.versao
     val pastaBackups = BuildConfig.PASTA_BACKUPS
     var arquivoRestaurar by remember { mutableStateOf<Uri?>(null) }
+    val trocarCores = LocalTrocaSuave.current
+    var pastaTrocada by remember { mutableIntStateOf(0) }
+    // A pasta é lida depois que a tela já abriu; até lá, valem os backups lidos da última vez.
+    LaunchedEffect(v, pastaTrocada) { Backup.atualizar(ctx) }
     var lembrete by remember { mutableStateOf(App.prefs(ctx).getBoolean("lembrete", true)) }
     var aberto by remember { mutableStateOf<ItemBackup?>(null) }
     var excluir by remember { mutableStateOf<ItemBackup?>(null) }
@@ -80,6 +87,8 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
         if (uri != null) {
             try {
                 aviso(ctx, App.escolherPasta(ctx, uri))
+                Backup.esquecer()
+                pastaTrocada++
             } catch (e: Exception) {
                 aviso(ctx, "Não deu certo: ${e.message}")
             }
@@ -89,7 +98,8 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
         if (uri != null) arquivoRestaurar = uri
     }
 
-    Pagina {
+    val rolagem = rememberScrollState()
+    Pagina(rolagem = rolagem) {
         TituloGrupo("Tema")
         Seletor(
             listOf(
@@ -97,7 +107,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
                 Opcao("amoled", "AMOLED")
             ),
             if (App.amoled) "amoled" else if (App.escuro) "escuro" else "claro"
-        ) { App.trocarTema(ctx, it) }
+        ) { t -> trocarCores { App.trocarTema(ctx, t) } }
 
         TituloGrupo("Cor de destaque")
         CartaoM3 {
@@ -106,10 +116,10 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
                     linha.forEach { c ->
                         val sel = c.nome == App.destaque.nome
                         Column(
-                            Modifier.weight(1f).clip(MaterialTheme.shapes.large).clickable { App.trocarDestaque(ctx, c) }.padding(vertical = 8.dp),
+                            Modifier.weight(1f).clip(MaterialTheme.shapes.large).clickable { trocarCores { App.trocarDestaque(ctx, c) } }.padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            BolinhaCor(c.base, sel, 48.dp) { App.trocarDestaque(ctx, c) }
+                            BolinhaCor(c.base, sel, 48.dp) { trocarCores { App.trocarDestaque(ctx, c) } }
                             Text(
                                 c.nome, maxLines = 1, color = if (sel) MaterialTheme.colorScheme.onSurface else Suave,
                                 style = if (sel) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
@@ -195,7 +205,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
                 try {
                     val f = Backup.fazer(ctx)
                     App.mudou()
-                    Backup.compartilhar(ctx, f)
+                    Backup.compartilhar(ctx, f.uri, f.name)
                 } catch (e: Exception) {
                     aviso(ctx, "Não deu certo: ${e.message}")
                 }
@@ -211,12 +221,14 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
             ) { mudarLembrete(!lembrete) }
         }
 
-        val backups = remember(v) { runCatching { Backup.listar(ctx) }.getOrDefault(emptyList()) }
-        TituloGrupo("Backups na pasta (${backups.size})")
-        if (backups.isEmpty()) CartaoM3 { Vazio("Nenhum backup ainda.") }
+        val backups = Backup.lista
+        TituloGrupo("Backups na pasta" + if (backups == null) "" else " (${backups.size})")
+        if (backups == null) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
+        else if (backups.isEmpty()) CartaoM3 { Vazio("Nenhum backup ainda.") }
         else {
             Nota("Toque num backup para restaurar, enviar ou excluir.")
-            ListaBackups(backups) { aberto = it }
+            // Com a tela já rolada, a lista vem inteira, para voltar ao mesmo lugar.
+            ListaBackups(backups, aosPoucos(backups.size, tudo = rolagem.value > 0)) { aberto = it }
         }
 
         TituloGrupo("Pasta do app")
@@ -237,21 +249,21 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
         )
     }
 
-    editarSaldo?.let { ano -> FolhaSaldoDaConta(banco, ano) { editarSaldo = null } }
-    if (mudarLiberacao) FolhaLiberacao(proximoAno()) { mudarLiberacao = false }
+    Enquanto(editarSaldo) { ano -> FolhaSaldoDaConta(banco, ano) { editarSaldo = null } }
+    Enquanto(mudarLiberacao) { FolhaLiberacao(proximoAno()) { mudarLiberacao = false } }
 
-    aberto?.let { b ->
+    Enquanto(aberto) { b ->
         Folha({ aberto = null }, "Backup de " + quando(b), detalheBackup(b)) {
             if (b.etiqueta != null) Chip(b.etiqueta, Modifier.padding(start = 8.dp, bottom = 12.dp))
             Lista {
                 ItemLista("Restaurar este backup", 0, 4, esquerda = { EmblemaTema(R.drawable.ic_historico) }) {
                     aberto = null
-                    arquivoRestaurar = b.doc.uri
+                    arquivoRestaurar = b.uri
                 }
                 ItemLista("Enviar (Drive e outros)", 1, 4, esquerda = { EmblemaTema(R.drawable.ic_nuvem) }) {
                     aberto = null
                     try {
-                        Backup.compartilhar(ctx, b.doc)
+                        Backup.compartilhar(ctx, b.uri, b.nome)
                     } catch (e: Exception) {
                         aviso(ctx, "Não deu certo: ${e.message}")
                     }
@@ -268,7 +280,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
         }
     }
 
-    if (reset) {
+    Enquanto(reset) {
         var confirma by remember { mutableStateOf("") }
         Folha(
             { reset = false }, "Recomeçar tudo do zero?",
@@ -291,7 +303,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
         }
     }
 
-    etiquetando?.let { et ->
+    Enquanto(etiquetando) { et ->
         var texto by remember(et) { mutableStateOf(et.etiqueta ?: "") }
         Folha({ etiquetando = null }, "Etiqueta do backup", "Backup de " + quando(et) + ". Deixe vazio para tirar a etiqueta.") {
             CampoTexto(
@@ -301,7 +313,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
             Spacer(Modifier.height(16.dp))
             Botao("Salvar etiqueta", icone = R.drawable.ic_ok) {
                 etiquetando = null
-                aviso(ctx, if (Backup.etiquetar(et, texto)) "Etiqueta salva." else "Não consegui mudar o nome do arquivo.")
+                aviso(ctx, if (Backup.etiquetar(ctx, et, texto)) "Etiqueta salva." else "Não consegui mudar o nome do arquivo.")
                 App.mudou()
             }
         }
@@ -313,7 +325,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
             R.drawable.ic_apagar, aoFechar = { excluir = null }
         ) {
             excluir = null
-            aviso(ctx, if (Backup.excluir(x.doc)) "Backup excluído." else "Não consegui excluir.")
+            aviso(ctx, if (Backup.excluir(ctx, x)) "Backup excluído." else "Não consegui excluir.")
             App.mudou()
         }
     }
@@ -423,8 +435,7 @@ fun TelaCadastro(chave: String) {
         }
     }
 
-    val e = edicao
-    if (e != null) {
+    Enquanto(edicao) { e ->
         val usos = remember(e) { if (e.id == null) 0 else banco.usos(e.tabela, e.id) }
         val ligados = remember(e) { if (e.id == null || usos > 0) null else avisoAoApagar(banco.ligadosA(e.tabela, e.id)) }
         EditorItem(e, usos, ligados, aoFechar = { edicao = null }, aoSalvar = { nome, corNova, ativa ->

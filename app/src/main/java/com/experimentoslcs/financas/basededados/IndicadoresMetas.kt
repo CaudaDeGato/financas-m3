@@ -1,5 +1,7 @@
 package com.experimentoslcs.financas.basededados
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,14 +49,15 @@ fun MetasNosIndicadores(m: MetasDoMes) = Secao("Metas do mês") {
 @Composable
 fun Dobra(titulo: String, conteudo: @Composable ColumnScope.() -> Unit) {
     var aberta by rememberSaveable { mutableStateOf(false) }
+    val giro by animateFloatAsState(if (aberta) 180f else 0f, Ritmo.lugar(), label = "setinha")
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp).clip(MaterialTheme.shapes.large).clickable { aberta = !aberta }.padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.titleSmallEmphasized, color = DestaqueTexto)
-        Icone(R.drawable.ic_abrir, Modifier.rotate(if (aberta) 180f else 0f), Suave)
+        Icone(R.drawable.ic_abrir, Modifier.rotate(giro), Suave)
     }
-    if (aberta) Column(content = conteudo)
+    AnimatedVisibility(aberta) { Column(content = conteudo) }
 }
 
 @Composable
@@ -105,7 +108,7 @@ fun GanhosXGastos(mes: YearMonth, t: Totais, saldos: Saldos, cats: Map<Long, Cat
         Triple("Saldo", maxOf(0L, saldo), CorGanho)
     ).filter { it.second > 0 }
     val total = partes.sumOf { it.second }
-    Row(Modifier.fillMaxWidth().height(28.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().height(28.dp).abrindo(partes.map { it.second }), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         partes.forEach { (_, v, c) ->
             Box(Modifier.weight(v.toFloat()).widthIn(min = 6.dp).fillMaxHeight().clip(MaterialTheme.shapes.medium).background(noGrafico(c)))
         }
@@ -203,7 +206,7 @@ fun CustoFixoNoAno(porMes: List<Totais>) = Secao("Custo fixo no ano", "Gastos do
 private fun Linha(pontos: List<Pair<Int, Long>>, base: Color) {
     val c = noGrafico(base)
     val fundo = Cartao
-    Canvas(Modifier.fillMaxWidth().height(96.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(96.dp).abrindo(pontos)) {
         val maximo = maxOf(pontos.maxOf { it.second }, 1L)
         val minimo = minOf(pontos.minOf { it.second }, 0L)
         val margem = 6.dp.toPx()

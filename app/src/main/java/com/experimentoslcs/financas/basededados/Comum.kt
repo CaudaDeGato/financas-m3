@@ -76,6 +76,9 @@ fun cor(hex: String?): Color = try {
     Color(0xFF78909C)
 }
 
+/** Na ordem em que aparecem nos seletores. */
+val TIPOS = listOf("gasto", "ganho", "investimento")
+
 fun nomeTipo(tipo: String): String = when (tipo) {
     "gasto" -> "Gasto"
     "ganho" -> "Ganho"

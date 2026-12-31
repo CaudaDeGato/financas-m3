@@ -2,6 +2,7 @@
 
 package com.experimentoslcs.financas.basededados
 
+import androidx.compose.foundation.ScrollState
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
@@ -83,48 +84,59 @@ fun TelaPrincipal(inicial: String = "form") {
         vista == "ind" && categoria != null -> "detalhe:$categoria"
         else -> vista
     }
-    // O título encolhido também é de cada tela, por isso a barra de cima fica aqui dentro.
-    TelaGuardada(guardadas, chave, ehAba = voltar == null) {
-        val rolagem = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-        Scaffold(
-            Modifier.fechaTecladoAoTocarFora().nestedScroll(rolagem.nestedScrollConnection),
-            containerColor = Fundo,
-            topBar = {
-                val nome: @Composable () -> Unit = {
-                    Text(titulo, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                val seta: @Composable () -> Unit = {
-                    if (voltar != null) FilledTonalIconButton(voltar) { Icone(R.drawable.ic_voltar, descricao = "Voltar") }
-                }
-                val cores = TopAppBarDefaults.topAppBarColors(containerColor = Fundo, scrolledContainerColor = Fundo)
-                // O formulário usa a barra baixa e fixa, para caber inteiro na tela.
-                if (editando != null || vista == "form") TopAppBar(
-                    nome, navigationIcon = seta, actions = { AvisoBackup() }, colors = cores, expandedHeight = 56.dp
-                )
-                else MediumFlexibleTopAppBar(nome, navigationIcon = seta, colors = cores, scrollBehavior = rolagem)
-            },
-            bottomBar = {
-                Abas(aba) {
-                    editando = null
-                    categoria = null
-                    vista = it
+    // As telas entram do lado em que estão na barra de baixo; as que ficam dentro de outra vêm da direita.
+    val lugar = ABAS.indexOfFirst { it.chave == aba } * 2 + if (voltar != null) 1 else 0
+    // A barra de baixo fica fora das telas, para a marca da aba correr de uma para a outra.
+    Scaffold(
+        Modifier.fechaTecladoAoTocarFora(), containerColor = Fundo, contentWindowInsets = WindowInsets(0),
+        bottomBar = {
+            Abas(aba) {
+                editando = null
+                categoria = null
+                vista = it
+            }
+        }
+    ) { daBarra ->
+        Box(Modifier.fillMaxSize().padding(daBarra).consumeWindowInsets(daBarra)) {
+            Box(Modifier.deslizando(lugar, aoAbrir = true)) {
+                // O título encolhido também é de cada tela, por isso a barra de cima fica aqui dentro.
+                TelaGuardada(guardadas, chave, ehAba = voltar == null) {
+                    val rolagem = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+                    Scaffold(
+                        Modifier.nestedScroll(rolagem.nestedScrollConnection),
+                        containerColor = Fundo,
+                        topBar = {
+                            val nome: @Composable () -> Unit = {
+                                Text(titulo, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            val seta: @Composable () -> Unit = {
+                                if (voltar != null) FilledTonalIconButton(voltar) { Icone(R.drawable.ic_voltar, descricao = "Voltar") }
+                            }
+                            val cores = TopAppBarDefaults.topAppBarColors(containerColor = Fundo, scrolledContainerColor = Fundo)
+                            // O formulário usa a barra baixa e fixa, para caber inteiro na tela.
+                            if (editando != null || vista == "form") TopAppBar(
+                                nome, navigationIcon = seta, actions = { AvisoBackup() }, colors = cores, expandedHeight = 56.dp
+                            )
+                            else MediumFlexibleTopAppBar(nome, navigationIcon = seta, colors = cores, scrollBehavior = rolagem)
+                        }
+                    ) { margens ->
+                        Box(Modifier.fillMaxSize().padding(margens).consumeWindowInsets(margens).imePadding()) {
+                            val e = editando
+                            when {
+                                e != null -> TelaLancar(e) { editando = null }
+                                vista == "form" -> TelaLancar(null) {}
+                                vista == "lista" -> TelaLista(mes, { mesEscolhido = it }) { editando = it }
+                                vista == "ind" -> TelaIndicadores(mes, { mesEscolhido = it }, categoria) { categoria = it }
+                                vista == "metas" -> TelaMetas(mes) { mesEscolhido = it }
+                                vista == "ajustes" -> TelaAjustes { vista = "cad:$it" }
+                                else -> TelaCadastro(vista.removePrefix("cad:"))
+                            }
+                        }
+                    }
                 }
             }
-        ) { margens ->
-            Box(Modifier.fillMaxSize().padding(margens).consumeWindowInsets(margens).imePadding()) {
-                val e = editando
-                when {
-                    e != null -> TelaLancar(e) { editando = null }
-                    vista == "form" -> TelaLancar(null) {}
-                    vista == "lista" -> TelaLista(mes, { mesEscolhido = it }) { editando = it }
-                    vista == "ind" -> TelaIndicadores(mes, { mesEscolhido = it }, categoria) { categoria = it }
-                    vista == "metas" -> TelaMetas(mes) { mesEscolhido = it }
-                    vista == "ajustes" -> TelaAjustes { vista = "cad:$it" }
-                    else -> TelaCadastro(vista.removePrefix("cad:"))
-                }
-                // Aqui dentro, e não no Scaffold, para o aviso subir junto com o teclado.
-                SnackbarHost(Avisos.host, Modifier.align(Alignment.BottomCenter))
-            }
+            // Aqui, e não no Scaffold, para o aviso subir junto com o teclado e não se mexer com as telas.
+            SnackbarHost(Avisos.host, Modifier.align(Alignment.BottomCenter).imePadding())
         }
     }
 }
@@ -155,8 +167,8 @@ private fun Abas(ativa: String, aoEscolher: (String) -> Unit) {
 
 /** Conteúdo rolável de uma tela, com as margens padrão. */
 @Composable
-fun Pagina(modifier: Modifier = Modifier, conteudo: @Composable ColumnScope.() -> Unit) = Column(
-    modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+fun Pagina(modifier: Modifier = Modifier, rolagem: ScrollState = rememberScrollState(), conteudo: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.fillMaxSize().verticalScroll(rolagem).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
     content = conteudo
 )
 
@@ -234,16 +246,18 @@ fun TelaLista(mes: YearMonth, aoMudarMes: (YearMonth) -> Unit, aoEditar: (Lanc) 
         NavegaMes(mes, aoMudarMes) { escolherMes = true }
         Spacer(Modifier.height(12.dp))
         val n = lista.size
-        Destacado(
-            when (tipo) { "gasto" -> "Total de gastos"; "ganho" -> "Total de ganhos"; else -> "Depositado menos resgatado" },
-            Dinheiro.txt(lista.sumOf { if (it.movimento == "resgate") -it.valor else it.valor }),
-            comoFundo(corTipo(tipo)), comoTexto(corTipo(tipo)), "$n ${if (n == 1) "lançamento" else "lançamentos"}"
-        )
-        Spacer(Modifier.height(12.dp))
-        if (lista.isEmpty()) CartaoM3 { Vazio("Nada lançado neste mês.") }
-        else Lista { lista.forEachIndexed { i, l -> LinhaLanc(l, l.categoriaId?.let { cats[it]?.nome } ?: "", i, n) { aoEditar(l) } } }
+        Column(Modifier.deslizando(mes).deslizando(TIPOS.indexOf(tipo))) {
+            Destacado(
+                when (tipo) { "gasto" -> "Total de gastos"; "ganho" -> "Total de ganhos"; else -> "Depositado menos resgatado" },
+                lista.sumOf { if (it.movimento == "resgate") -it.valor else it.valor },
+                comoFundo(corTipo(tipo)), comoTexto(corTipo(tipo)), "$n ${if (n == 1) "lançamento" else "lançamentos"}"
+            )
+            Spacer(Modifier.height(12.dp))
+            if (lista.isEmpty()) CartaoM3 { Vazio("Nada lançado neste mês.") }
+            else Lista { lista.forEachIndexed { i, l -> LinhaLanc(l, l.categoriaId?.let { cats[it]?.nome } ?: "", i, n) { aoEditar(l) } } }
+        }
     }
-    if (escolherMes) FolhaMes(mes, anosDoApp(), { escolherMes = false }, aoMudarMes)
+    Enquanto(escolherMes) { FolhaMes(mes, anosDoApp(), { escolherMes = false }, aoMudarMes) }
 }
 
 /** Um lançamento na lista: categoria no emblema, nome, detalhes e valor. */
