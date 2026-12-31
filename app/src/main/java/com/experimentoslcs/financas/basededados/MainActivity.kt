@@ -130,14 +130,6 @@ fun TelaPasta(motivo: String?, aoPronto: () -> Unit) {
                     "${Banco.NOME_ARQUIVO} (o banco em uso). Em seguida, você escolhe outra pasta para os backups.",
                 style = MaterialTheme.typography.bodyLarge
             )
-            CartaoM3 {
-                Text("Já usa o outro Finanças?", style = MaterialTheme.typography.titleMediumEmphasized)
-                Text(
-                    "Os dois apps são separados: este tem banco próprio e não mexe nos dados do outro, mesmo que você escolha a mesma pasta. " +
-                        "Para trazer seus lançamentos, faça um backup lá e depois use Ajustes › Restaurar de outro arquivo aqui.",
-                    style = MaterialTheme.typography.bodyMedium, color = Suave, modifier = Modifier.padding(top = 4.dp)
-                )
-            }
         }
     }
 }
