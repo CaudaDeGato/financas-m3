@@ -22,18 +22,20 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
-/** Um backup na subpasta Backups: arquivo, data e hora em que foi feito e tamanho. */
+/** Um backup na pasta de backups: arquivo, data e hora em que foi feito e tamanho. */
 class ItemBackup(
     val uri: Uri, val nome: String, val quando: LocalDateTime, val bytes: Long,
     val etiqueta: String?, val lancamentos: Int?
@@ -50,14 +52,37 @@ object Backup {
     private val ETIQUETA_DO_RESET = Regex("antes do reset em \\d{2}-\\d{2}-\\d{4} \\d{2}h\\d{2}")
     private val NO_NOME = Regex("(\\d{4}-\\d{2}-\\d{2}-\\d{6})")
 
-    /** Subpasta Backups dentro da pasta do app (criada se faltar). */
-    fun pasta(ctx: Context): DocumentFile {
-        val p = App.pasta(ctx) ?: throw IllegalStateException("Sem acesso à pasta. Escolha a pasta de novo em Ajustes.")
-        return p.findFile(BuildConfig.PASTA_BACKUPS)?.takeIf { it.isDirectory } ?: p.createDirectory(BuildConfig.PASTA_BACKUPS)
-            ?: throw IllegalStateException("Não consegui criar a pasta ${BuildConfig.PASTA_BACKUPS}")
+    /** Até a 1.0.14 os backups ficavam nesta subpasta da pasta do app. Hoje ela só é lida para trazer os antigos. */
+    private const val SUBPASTA_ANTIGA = BuildConfig.PASTA_BACKUPS
+
+    /** A pasta de backups escolhida pelo usuário, separada da pasta do app. */
+    fun arvore(ctx: Context): Uri? = App.prefs(ctx).getString("arvoreBackups", null)?.let(Uri::parse)
+
+    private fun pastaOuNada(ctx: Context): DocumentFile? = arvore(ctx)?.let { App.abrirPasta(ctx, it) }
+
+    fun temPasta(ctx: Context) = pastaOuNada(ctx) != null
+
+    fun pasta(ctx: Context): DocumentFile =
+        pastaOuNada(ctx) ?: throw IllegalStateException("Sem acesso à pasta de backups. Escolha a pasta de novo em Ajustes.")
+
+    /** [a] é a própria pasta [b] ou fica dentro dela? */
+    fun dentro(a: Uri, b: Uri): Boolean {
+        if (a.authority != b.authority) return false
+        val filha = DocumentsContract.getTreeDocumentId(a)
+        val mae = DocumentsContract.getTreeDocumentId(b)
+        return filha == mae || filha.startsWith(if (mae.endsWith(":") || mae.endsWith("/")) mae else "$mae/")
     }
 
-    /** Cópia datada e consistente do banco (VACUUM INTO), gravada em Backups. */
+    /** Pasta escolhida no seletor (1ª vez ou troca). Na troca, os backups já feitos ficam na pasta anterior. */
+    fun escolherPasta(ctx: Context, uri: Uri): String {
+        App.arvore(ctx)?.let { check(!dentro(uri, it)) { "a pasta de backups precisa ficar fora da pasta do app. Crie ou escolha outra." } }
+        App.guardarAcesso(ctx, "arvoreBackups", uri)
+        esquecer()
+        pasta(ctx)
+        return "Os backups vão para a pasta ${App.nomePasta(ctx, uri)}."
+    }
+
+    /** Cópia datada e consistente do banco (VACUUM INTO), gravada na pasta de backups. */
     fun fazer(ctx: Context, prefixo: String = "financas", contaComoBackup: Boolean = true): DocumentFile {
         val b = App.banco ?: throw IllegalStateException("Banco fechado")
         val nome = prefixo + "-" + LocalDateTime.now().format(FMT) + ".db"
@@ -65,9 +90,9 @@ object Backup {
         temp.delete()
         b.db.execSQL("VACUUM INTO '" + temp.path.replace("'", "''") + "'")
         val doc = pasta(ctx).createFile("application/octet-stream", nome)
-            ?: throw IllegalStateException("Não consegui criar o arquivo em ${BuildConfig.PASTA_BACKUPS}")
+            ?: throw IllegalStateException("Não consegui criar o arquivo na pasta de backups")
         ctx.contentResolver.openOutputStream(doc.uri, "w")?.use { s -> temp.inputStream().use { it.copyTo(s) } }
-            ?: throw IllegalStateException("Não consegui escrever em ${BuildConfig.PASTA_BACKUPS}")
+            ?: throw IllegalStateException("Não consegui escrever na pasta de backups")
         temp.delete()
         if (contaComoBackup) App.prefs(ctx).edit().putLong("ultimoBackup", System.currentTimeMillis()).apply()
         return doc
@@ -78,17 +103,91 @@ object Backup {
         private set
     private val leitura = Mutex()
 
-    /** Lê a pasta fora da tela: cada pergunta ao Android sobre um arquivo demora, e travaria a abertura dos Ajustes. */
+    /** Não insiste na mudança dos antigos a cada leitura; tenta de novo na próxima abertura do app. */
+    private var falhouAoMover = false
+
+    /**
+     * Lê a pasta fora da tela: cada pergunta ao Android sobre um arquivo demora, e travaria a abertura dos Ajustes.
+     * Antes, se ainda houver backups na subpasta antiga, traz todos para a pasta nova.
+     */
     suspend fun atualizar(ctx: Context) = leitura.withLock {
+        if (!falhouAoMover) try {
+            val n = withContext(Dispatchers.IO) { moverAntigos(ctx) }
+            if (n > 0) aviso(ctx, if (n == 1) "1 backup movido para a pasta nova." else "$n backups movidos para a pasta nova.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            falhouAoMover = true
+            aviso(ctx, "Não consegui mover todos os backups antigos (${e.message}). Os que faltam continuam na subpasta $SUBPASTA_ANTIGA.")
+        }
         lista = withContext(Dispatchers.IO) { runCatching { listar(ctx) }.getOrDefault(emptyList()) }
+    }
+
+    /**
+     * Traz os backups da subpasta antiga para a pasta de backups: copia todos, confere cada cópia byte a byte e
+     * só então apaga os da subpasta. Se algo falhar antes disso, nada é apagado. Só mexe em arquivos .db.
+     * Interrompida no meio, continua de onde parou. Uma vez por pasta do app. Devolve quantos moveu.
+     */
+    fun moverAntigos(ctx: Context): Int {
+        val raiz = App.pasta(ctx) ?: return 0
+        val destino = pastaOuNada(ctx) ?: return 0
+        val origem = App.arvore(ctx).toString()
+        val p = App.prefs(ctx)
+        if (p.getString("backupsMovidos", null) == origem) return 0
+        val sub = conteudo(ctx, raiz.uri).firstOrNull { it.nome == SUBPASTA_ANTIGA && it.tipo == Document.MIME_TYPE_DIR }
+        val antigos = sub?.let { s -> conteudo(ctx, s.uri).filter { it.ehBackup } }.orEmpty()
+        if (antigos.isNotEmpty()) {
+            val jaLa = conteudo(ctx, destino.uri).associateBy { it.nome }
+            antigos.forEach { a ->
+                val nome = nomeComData(a)
+                val certo = resumo(ctx, a.uri)
+                if (jaLa[nome]?.let { resumo(ctx, it.uri).contentEquals(certo) } == true) return@forEach
+                val novo = destino.createFile("application/octet-stream", nome) ?: throw IllegalStateException("a pasta nova não aceitou o arquivo")
+                try {
+                    ctx.contentResolver.openInputStream(a.uri)!!.use { e -> ctx.contentResolver.openOutputStream(novo.uri, "w")!!.use { e.copyTo(it) } }
+                    check(resumo(ctx, novo.uri).contentEquals(certo)) { "a cópia de ${a.nome} saiu diferente" }
+                } catch (e: Exception) {
+                    runCatching { novo.delete() }
+                    throw e
+                }
+            }
+            antigos.forEach { check(DocumentsContract.deleteDocument(ctx.contentResolver, it.uri)) { "não deu para apagar ${it.nome}" } }
+        }
+        p.edit().putString("backupsMovidos", origem).apply()
+        return antigos.size
+    }
+
+    /** Sem data no nome, vale a de modificação, que a cópia perderia: vai para o nome. */
+    private fun nomeComData(a: NaPasta): String {
+        if (NO_NOME.containsMatchIn(a.nome)) return a.nome
+        val base = a.nome.removeSuffix(".db")
+        val data = LocalDateTime.ofInstant(Instant.ofEpochMilli(a.mudou), ZoneId.systemDefault()).format(FMT)
+        return base.substringBefore("--") + "-" + data + (if ("--" in base) "--" + base.substringAfter("--") else "") + ".db"
+    }
+
+    private fun resumo(ctx: Context, uri: Uri): ByteArray {
+        val conta = MessageDigest.getInstance("SHA-256")
+        val entrada = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("não deu para ler um arquivo")
+        entrada.use { e ->
+            val parte = ByteArray(64 * 1024)
+            while (true) {
+                val n = e.read(parte)
+                if (n < 0) break
+                conta.update(parte, 0, n)
+            }
+        }
+        return conta.digest()
     }
 
     /** Ao trocar de pasta, a lista da antiga deixa de valer. */
     fun esquecer() {
         lista = null
+        falhouAoMover = false
     }
 
-    private class NaPasta(val uri: Uri, val nome: String, val tipo: String, val bytes: Long, val mudou: Long)
+    private class NaPasta(val uri: Uri, val nome: String, val tipo: String, val bytes: Long, val mudou: Long) {
+        val ehBackup get() = tipo != Document.MIME_TYPE_DIR && nome.endsWith(".db")
+    }
 
     /** Tudo o que há numa pasta, com nome, tamanho e data, numa pergunta só ao Android. */
     private fun conteudo(ctx: Context, pasta: Uri): List<NaPasta> {
@@ -97,7 +196,8 @@ object Backup {
             Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED
         )
         val saida = ArrayList<NaPasta>()
-        ctx.contentResolver.query(filhos, colunas, null, null, null)?.use { c ->
+        val resposta = ctx.contentResolver.query(filhos, colunas, null, null, null) ?: throw IllegalStateException("não deu para ler a pasta")
+        resposta.use { c ->
             while (c.moveToNext()) saida.add(
                 NaPasta(
                     DocumentsContract.buildDocumentUriUsingTree(pasta, c.getString(0)), c.getString(1) ?: "?", c.getString(2) ?: "",
@@ -114,9 +214,8 @@ object Backup {
      */
     fun listar(ctx: Context): List<ItemBackup> {
         val p = App.prefs(ctx)
-        val raiz = App.pasta(ctx) ?: return emptyList()
-        val pasta = conteudo(ctx, raiz.uri).firstOrNull { it.nome == BuildConfig.PASTA_BACKUPS && it.tipo == Document.MIME_TYPE_DIR } ?: return emptyList()
-        return conteudo(ctx, pasta.uri).filter { it.tipo != Document.MIME_TYPE_DIR && it.nome.endsWith(".db") }.map { d ->
+        val pasta = pastaOuNada(ctx) ?: return emptyList()
+        return conteudo(ctx, pasta.uri).filter { it.ehBackup }.map { d ->
             val nome = d.nome
             val doNome = NO_NOME.find(nome)?.value?.let { runCatching { LocalDateTime.parse(it, FMT) }.getOrNull() }
             val quando = doNome ?: LocalDateTime.ofInstant(Instant.ofEpochMilli(d.mudou), ZoneId.systemDefault())
@@ -185,7 +284,7 @@ object Backup {
         return temp
     }
 
-    /** Troca o banco atual pelo arquivo escolhido. Antes guarda uma cópia de segurança do atual em Backups. */
+    /** Troca o banco atual pelo arquivo escolhido. Antes guarda uma cópia de segurança do atual na pasta de backups. */
     fun restaurar(ctx: Context, uri: Uri): String {
         if (App.banco == null) throw IllegalStateException("Banco fechado")
         val temp = baixar(ctx, uri)
@@ -199,7 +298,7 @@ object Backup {
         }
         val seguranca = fazer(ctx, "antes-de-restaurar", contaComoBackup = false)
         App.usarArquivo(ctx, temp)
-        return "Backup restaurado. O banco anterior ficou salvo em ${BuildConfig.PASTA_BACKUPS} como ${seguranca.name}."
+        return "Backup restaurado. O banco anterior ficou salvo na pasta de backups como ${seguranca.name}."
     }
 
     fun ultimo(ctx: Context): Long = App.prefs(ctx).getLong("ultimoBackup", 0)

@@ -70,7 +70,6 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
     val ctx = LocalContext.current
     val banco = App.banco ?: return
     val v = App.versao
-    val pastaBackups = BuildConfig.PASTA_BACKUPS
     var arquivoRestaurar by remember { mutableStateOf<Uri?>(null) }
     val trocarCores = LocalTrocaSuave.current
     var pastaTrocada by remember { mutableIntStateOf(0) }
@@ -92,6 +91,16 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
             } catch (e: Exception) {
                 aviso(ctx, "Não deu certo: ${e.message}")
             }
+        }
+    }
+    val trocarBackups = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            try {
+                aviso(ctx, Backup.escolherPasta(ctx, uri))
+            } catch (e: Exception) {
+                aviso(ctx, "Não deu certo: ${e.message}")
+            }
+            pastaTrocada++
         }
     }
     val escolherBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -221,6 +230,15 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
             ) { mudarLembrete(!lembrete) }
         }
 
+        TituloGrupo("Pasta de backups")
+        Nota("Separada da pasta do app. Ao trocar, os backups já feitos continuam na pasta anterior.")
+        Lista {
+            ItemLista(
+                remember(pastaTrocada) { App.nomePasta(ctx, Backup.arvore(ctx)) }, 0, 1, sub = "Toque para trocar a pasta de backups",
+                esquerda = { EmblemaTema(R.drawable.ic_salvar_copia) }, direita = { Seta() }
+            ) { trocarBackups.launch(App.inicioSeletor) }
+        }
+
         val backups = Backup.lista
         TituloGrupo("Backups na pasta" + if (backups == null) "" else " (${backups.size})")
         if (backups == null) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
@@ -232,7 +250,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
         }
 
         TituloGrupo("Pasta do app")
-        Nota("O app só acessa esta pasta. Nela ficam o ${Banco.NOME_ARQUIVO} (o banco em uso) e a subpasta $pastaBackups. Dá para ver e copiar tudo pelo app Arquivos.")
+        Nota("Nela fica o ${Banco.NOME_ARQUIVO} (o banco em uso). O app só acessa esta pasta e a de backups. Dá para ver e copiar tudo pelo app Arquivos.")
         Lista {
             ItemLista(App.nomePasta(ctx), 0, 1, sub = "Toque para trocar de pasta", esquerda = { EmblemaTema(R.drawable.ic_pasta) }, direita = { Seta() }) {
                 trocar.launch(App.inicioSeletor)
@@ -240,7 +258,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
         }
 
         TituloGrupo("Recomeçar do zero", MaterialTheme.colorScheme.error)
-        Nota("Apaga todos os lançamentos, metas e caixinhas e volta os cadastros ao início. Antes, o app guarda um backup marcado como \"Cópia antes do reset\". A pasta $pastaBackups nunca é apagada.")
+        Nota("Apaga todos os lançamentos, metas e caixinhas e volta os cadastros ao início. Antes, o app guarda um backup marcado como \"Cópia antes do reset\". A pasta de backups nunca é apagada.")
         Botao("RESET", estilo = Estilo.Perigo, icone = R.drawable.ic_recomecar) { reset = true }
 
         Text(
@@ -285,7 +303,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
         Folha(
             { reset = false }, "Recomeçar tudo do zero?",
             "Todos os lançamentos, metas e caixinhas serão apagados e os cadastros voltam ao início. Antes, o app faz um backup, marcado como " +
-                "\"Cópia antes do reset\", na pasta $pastaBackups (que nunca é apagada). Para confirmar, escreva RESET abaixo."
+                "\"Cópia antes do reset\", na pasta de backups (que nunca é apagada). Para confirmar, escreva RESET abaixo."
         ) {
             CampoTexto(
                 confirma, { confirma = it.take(10) }, "Escreva RESET", fundo = Cartao,
@@ -321,7 +339,7 @@ fun TelaAjustes(abrirCadastro: (String) -> Unit) {
 
     excluir?.let { x ->
         Confirmar(
-            "Excluir este backup?", "Backup de " + quando(x) + ". O arquivo é apagado da pasta $pastaBackups e não volta.", "Excluir",
+            "Excluir este backup?", "Backup de " + quando(x) + ". O arquivo é apagado da pasta de backups e não volta.", "Excluir",
             R.drawable.ic_apagar, aoFechar = { excluir = null }
         ) {
             excluir = null
@@ -346,7 +364,7 @@ fun RestaurarBackup(uri: Uri, aoFechar: () -> Unit) {
         confirmButton = { Button(aoFechar) { Text("Entendi") } }
     ) else Confirmar(
         "Restaurar este backup?",
-        "Todos os dados atuais serão trocados pelos do backup escolhido. Antes, o app guarda uma cópia do banco atual em ${BuildConfig.PASTA_BACKUPS}.",
+        "Todos os dados atuais serão trocados pelos do backup escolhido. Antes, o app guarda uma cópia do banco atual na pasta de backups.",
         "Restaurar", R.drawable.ic_historico, aoFechar = aoFechar
     ) {
         aoFechar()

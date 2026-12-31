@@ -50,11 +50,13 @@ class PastaDeTeste : ContentProvider() {
     companion object {
         const val AUTORIDADE = "pasta.de.teste"
         lateinit var raiz: File
+        var recusa: String? = null
         val naTela = AtomicInteger()
         val total = AtomicInteger()
     }
 
     private fun arquivo(id: String) = if (id == "raiz") raiz else File(raiz, id.removePrefix("raiz/"))
+    private fun id(f: File) = "raiz/" + f.relativeTo(raiz).path
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
         total.incrementAndGet()
@@ -79,14 +81,24 @@ class PastaDeTeste : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
-        val f = arquivo(DocumentsContract.getDocumentId(@Suppress("DEPRECATION") extras!!.getParcelable<Uri>("uri")!!))
+        val uri = @Suppress("DEPRECATION") extras!!.getParcelable<Uri>("uri")!!
+        val f = arquivo(DocumentsContract.getDocumentId(uri))
+        if (method == "android:createDocument") {
+            val novo = File(f, extras.getString(Document.COLUMN_DISPLAY_NAME)!!)
+            check(novo.createNewFile())
+            return Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(uri, id(novo))) }
+        }
         val certo = if (method == "android:deleteDocument") f.delete() else f.renameTo(File(f.parentFile, extras.getString(Document.COLUMN_DISPLAY_NAME)!!))
         check(certo)
         return Bundle()
     }
 
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(arquivo(DocumentsContract.getDocumentId(uri)), ParcelFileDescriptor.parseMode(mode))
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val f = arquivo(DocumentsContract.getDocumentId(uri))
+        // Cartão cheio, de mentira: a cópia deste arquivo nasce, mas não é gravada.
+        if ("w" in mode && f.name == recusa) throw java.io.FileNotFoundException("sem espaço")
+        return ParcelFileDescriptor.open(f, ParcelFileDescriptor.parseMode(mode))
+    }
 
     override fun onCreate() = true
     override fun getType(uri: Uri): String? = null
@@ -137,22 +149,89 @@ class AnimacoesTest {
         File("build/telas/$nome.png").outputStream().use { imagem.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    /** Uma pasta com [quantos] backups, já escolhida no app. */
-    private fun pastaCom(quantos: Int) {
+    private fun arvore(id: String): Uri = DocumentsContract.buildTreeDocumentUri(PastaDeTeste.AUTORIDADE, id)
+
+    /** A pasta do app e a de backups, já escolhidas, com [quantos] backups em [onde]. */
+    private fun pastaCom(quantos: Int, onde: String = "backups"): File {
         val ctx = tela.activity
         val raiz = File(ctx.cacheDir, "pasta").also { it.deleteRecursively() }
-        val backups = File(raiz, BuildConfig.PASTA_BACKUPS).also { it.mkdirs() }
+        listOf("app", "backups", onde).forEach { File(raiz, it).mkdirs() }
+        val backups = File(raiz, onde)
         val banco = File(ctx.cacheDir, "modelo.db")
         AnimacoesTest::class.java.getResourceAsStream("/teste.db")!!.use { e -> banco.outputStream().use { e.copyTo(it) } }
         for (i in 1..quantos) banco.copyTo(File(backups, "automatico-2027-%02d-%02d-120000%s.db".format((i - 1) / 28 + 1, (i - 1) % 28 + 1, if (i == quantos) "--final" else "")))
         File(backups, "anotacoes.txt").writeText("não é backup")
         PastaDeTeste.raiz = raiz
+        PastaDeTeste.recusa = null
         Robolectric.buildContentProvider(PastaDeTeste::class.java).create(PastaDeTeste.AUTORIDADE)
-        val uri = DocumentsContract.buildTreeDocumentUri(PastaDeTeste.AUTORIDADE, "raiz")
-        ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        App.prefs(ctx).edit().putString("arvore", uri.toString()).commit()
+        App.prefs(ctx).edit().remove("arvore").remove("arvoreBackups").remove("backupsMovidos").commit()
+        App.guardarAcesso(ctx, "arvore", arvore("raiz/app"))
+        Backup.escolherPasta(ctx, arvore("raiz/backups"))
         PastaDeTeste.naTela.set(0)
         PastaDeTeste.total.set(0)
+        return raiz
+    }
+
+    /** Os backups da subpasta antiga vão para a pasta nova; se uma cópia falha, nada é apagado. */
+    @Test
+    fun moveOsBackupsAntigos() {
+        val antiga = "app/" + BuildConfig.PASTA_BACKUPS
+        val raiz = pastaCom(3, antiga)
+        val ctx = tela.activity
+        val sub = File(raiz, antiga)
+        val nova = File(raiz, "backups")
+        File(sub, "meu.db").apply { writeText("sem data no nome"); setLastModified(1_800_000_000_000) }
+        fun dbs(f: File) = f.list()!!.filter { it.endsWith(".db") }.sorted()
+        val antes = dbs(sub)
+        val conteudo = File(sub, antes.first()).readBytes()
+
+        // O último não grava: os quatro ficam onde estavam, e a cópia pela metade some.
+        PastaDeTeste.recusa = "automatico-2027-01-03-120000--final.db"
+        assertTrue(runCatching { Backup.moverAntigos(ctx) }.isFailure)
+        assertEquals(antes, dbs(sub))
+        assertTrue(PastaDeTeste.recusa!! !in dbs(nova))
+
+        // Na tentativa seguinte, vão todos, sem repetir os já copiados.
+        PastaDeTeste.recusa = null
+        assertEquals(4, Backup.moverAntigos(ctx))
+        assertEquals(emptyList<String>(), dbs(sub))
+        assertTrue("o que não é backup fica", File(sub, "anotacoes.txt").exists())
+        assertEquals(4, dbs(nova).size)
+        assertTrue(dbs(nova).containsAll(antes - "meu.db"))
+        assertTrue(dbs(nova).any { Regex("meu-2027-01-15-\\d{6}\\.db").matches(it) })
+        assertTrue(File(nova, antes.first()).readBytes().contentEquals(conteudo))
+        assertEquals(0, Backup.moverAntigos(ctx))
+        assertEquals(4, Backup.listar(ctx).size)
+    }
+
+    /** A pasta de backups não pode ser a do app nem ficar dentro dela, e o backup vai para a pasta certa. */
+    @Test
+    fun pastaDeBackupsFicaForaDaPastaDoApp() {
+        val raiz = pastaCom(0)
+        val ctx = tela.activity
+        listOf("raiz/app", "raiz/app/Backups M3").forEach { assertTrue(runCatching { Backup.escolherPasta(ctx, arvore(it)) }.isFailure) }
+        assertEquals(arvore("raiz/backups"), Backup.arvore(ctx))
+        // A pasta do app também não pode passar a conter a de backups.
+        assertTrue(runCatching { App.escolherPasta(ctx, arvore("raiz")) }.isFailure)
+        assertEquals(arvore("raiz/app"), App.arvore(ctx))
+        assertTrue(!Backup.dentro(arvore("raiz/app2"), arvore("raiz/app")))
+        abrir("form")
+        Backup.fazer(ctx)
+        assertEquals(1, File(raiz, "backups").list()!!.count { it.startsWith("financas-") })
+        assertEquals(null, File(raiz, "app").list()!!.firstOrNull { it.startsWith("financas-2") })
+        // Sem acesso à pasta de backups, o reset não apaga nada.
+        App.prefs(ctx).edit().remove("arvoreBackups").commit()
+        val quantos = App.banco!!.contarLancamentos()
+        assertTrue(runCatching { App.resetar(ctx) }.isFailure)
+        assertEquals(quantos, App.banco!!.contarLancamentos())
+    }
+
+    @Test
+    fun telaDaPastaDeBackups() {
+        pastaCom(0)
+        tela.runOnUiThread { tela.activity.setContent { Tema { TelaPastaBackups {} } } }
+        tela.onNodeWithText("Onde guardar os backups?").assertExists()
+        captureScreenRoboImage("build/telas/00-pasta-backups.png")
     }
 
     @Test
@@ -164,7 +243,7 @@ class AnimacoesTest {
         tela.waitUntil(10_000) { Backup.lista != null }
         tela.waitForIdle()
         assertEquals("perguntas à pasta que travariam a tela", 0, PastaDeTeste.naTela.get())
-        assertTrue("perguntas demais: ${PastaDeTeste.total.get()}", PastaDeTeste.total.get() < 10)
+        assertTrue("perguntas demais: ${PastaDeTeste.total.get()}", PastaDeTeste.total.get() < 15)
         val lista = Backup.lista!!
         assertEquals(40, lista.size)
         assertEquals("final", lista.first().etiqueta)
@@ -172,6 +251,8 @@ class AnimacoesTest {
         // Todos chegam à tela, do mais novo ao mais antigo.
         tela.onNodeWithText("Backups na pasta (40)").performScrollTo()
         captureScreenRoboImage("build/telas/90-ajustes-backups.png")
+        tela.onNodeWithText("Backups na pasta (40)").performScrollTo()
+        captureScreenRoboImage("build/telas/90-ajustes-pastas.png")
         tela.onNodeWithText("01/01/2027 às 12:00").performScrollTo().assertExists()
         // O arquivo da lista é o de verdade: dá para excluir.
         assertTrue(Backup.excluir(tela.activity, lista.first()))

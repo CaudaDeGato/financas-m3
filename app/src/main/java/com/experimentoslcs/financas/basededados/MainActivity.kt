@@ -68,26 +68,30 @@ fun Raiz() {
     val ctx = LocalContext.current
     var estado by remember { mutableStateOf<String?>("carregando") }
     MostrarAvisos()
+    var temBackups by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         estado = try {
             App.carregar(ctx)
         } catch (e: Exception) {
             "erro:" + e.message
         }
-        if (estado == null) {
+        temBackups = Backup.temPasta(ctx)
+    }
+    // Com as duas pastas prontas: backup do dia e lista de backups pronta para os Ajustes.
+    LaunchedEffect(estado, temBackups) {
+        if (estado == null && temBackups) {
             runCatching { Backup.automaticoDoDia(ctx) }
-            // Já deixa a lista de backups pronta para os Ajustes.
             Backup.atualizar(ctx)
         }
     }
     when {
-        App.banco != null && estado == null -> TelaPrincipal()
+        App.banco != null && estado == null -> if (temBackups) TelaPrincipal() else TelaPastaBackups { temBackups = true }
         estado == "carregando" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ContainedLoadingIndicator(Modifier.size(72.dp)) }
         else -> TelaPasta(estado) { estado = null }
     }
 }
 
-/** Escolha da pasta (1ª vez, ou quando o app perdeu o acesso). O app só acessa essa pasta. */
+/** Escolha da pasta (1ª vez, ou quando o app perdeu o acesso). O app só acessa essa e a de backups. */
 @Composable
 fun TelaPasta(motivo: String?, aoPronto: () -> Unit) {
     val ctx = LocalContext.current
@@ -122,8 +126,8 @@ fun TelaPasta(motivo: String?, aoPronto: () -> Unit) {
                 motivo != null && motivo.startsWith("erro:") -> Alerta("Não consegui abrir o banco: " + motivo.removePrefix("erro:"))
             }
             Text(
-                "O app guarda tudo numa pasta do celular que você escolhe, e só tem acesso a ela. Dentro dela ficam o arquivo " +
-                    "${Banco.NOME_ARQUIVO} (o banco em uso) e a subpasta ${BuildConfig.PASTA_BACKUPS}.",
+                "O app guarda o banco numa pasta do celular que você escolhe. Dentro dela fica o arquivo " +
+                    "${Banco.NOME_ARQUIVO} (o banco em uso). Em seguida, você escolhe outra pasta para os backups.",
                 style = MaterialTheme.typography.bodyLarge
             )
             CartaoM3 {
@@ -134,6 +138,50 @@ fun TelaPasta(motivo: String?, aoPronto: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium, color = Suave, modifier = Modifier.padding(top = 4.dp)
                 )
             }
+        }
+    }
+}
+
+/** Escolha da pasta de backups (1ª vez, ou quando o app perdeu o acesso). Fica fora da pasta do app. */
+@Composable
+fun TelaPastaBackups(aoPronto: () -> Unit) {
+    val ctx = LocalContext.current
+    val perdeu = remember { Backup.arvore(ctx) }
+    val escolher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            try {
+                aviso(ctx, Backup.escolherPasta(ctx, uri))
+                aoPronto()
+            } catch (e: Exception) {
+                aviso(ctx, "Não deu certo: ${e.message}")
+            }
+        }
+    }
+    Scaffold(
+        containerColor = Fundo,
+        snackbarHost = { SnackbarHost(Avisos.host) },
+        bottomBar = {
+            Box(Modifier.navigationBarsPadding().padding(16.dp)) {
+                Botao("Escolher a pasta de backups", icone = R.drawable.ic_pasta) { escolher.launch(App.inicioSeletor) }
+            }
+        }
+    ) { margens ->
+        Column(
+            Modifier.fillMaxSize().padding(margens).deslizando(0, aoAbrir = true).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            EmblemaTema(R.drawable.ic_salvar_copia, 96.dp)
+            Text("Onde guardar os backups?", style = MaterialTheme.typography.displaySmallEmphasized)
+            if (perdeu != null) Alerta("O app perdeu o acesso à pasta ${App.nomePasta(ctx, perdeu)}. Escolha a pasta de novo.")
+            Text(
+                "Os backups ficam numa pasta só deles, fora da pasta do app (${App.nomePasta(ctx)}). Dá para trocar depois em Ajustes.",
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Text(
+                "Sugestão: em Documentos, crie uma pasta Backups Finanças M3 e escolha ela. Se a pasta do app tiver a subpasta " +
+                    "${BuildConfig.PASTA_BACKUPS}, os backups dela são movidos para a pasta nova.",
+                style = MaterialTheme.typography.bodyMedium, color = Suave
+            )
         }
     }
 }

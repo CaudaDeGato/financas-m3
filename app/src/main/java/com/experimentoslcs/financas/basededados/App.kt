@@ -15,11 +15,11 @@ import java.io.File
 /**
  * Estado global: o banco aberto e um contador que sobe a cada mudança (as telas releem).
  *
- * Armazenamento: o app só tem acesso a UMA pasta, escolhida pelo usuário.
+ * Armazenamento: o app só tem acesso a DUAS pastas, escolhidas pelo usuário: a do app e a dos backups (ver Backup).
  * O Android não dá um arquivo de verdade dessa pasta, então o SQLite trabalha numa cópia
  * interna (files/financas.db) e, a cada mudança, a cópia é regravada na pasta. Ao abrir
  * (e ao voltar para o app), se o financas.db da pasta foi trocado por fora, ele é recarregado.
- * Pasta: financas.db (o banco em uso) + subpasta Backups.
+ * Na pasta do app fica só o financas.db (o banco em uso).
  */
 object App {
     var banco by mutableStateOf<Banco?>(null)
@@ -122,17 +122,19 @@ object App {
 
     fun arvore(ctx: Context): Uri? = prefs(ctx).getString("arvore", null)?.let(Uri::parse)
 
-    /** A pasta escolhida, se ainda houver permissão para ela. */
-    fun pasta(ctx: Context): DocumentFile? {
-        val u = arvore(ctx) ?: return null
+    /** A pasta do app, se ainda houver permissão para ela. */
+    fun pasta(ctx: Context): DocumentFile? = arvore(ctx)?.let { abrirPasta(ctx, it) }
+
+    /** Uma pasta escolhida no seletor, se ainda houver permissão para ela. */
+    fun abrirPasta(ctx: Context, u: Uri): DocumentFile? {
         val ok = ctx.contentResolver.persistedUriPermissions.any { it.uri == u && it.isWritePermission }
         if (!ok) return null
         return DocumentFile.fromTreeUri(ctx, u)?.takeIf { it.exists() && it.canWrite() }
     }
 
-    /** Nome legível da pasta (ex.: Documents/Finanças). */
-    fun nomePasta(ctx: Context): String {
-        val u = arvore(ctx) ?: return "nenhuma"
+    /** Nome legível de uma pasta escolhida (ex.: Documents/Finanças). */
+    fun nomePasta(ctx: Context, u: Uri? = arvore(ctx)): String {
+        if (u == null) return "nenhuma"
         val id = try {
             DocumentsContract.getTreeDocumentId(u)
         } catch (e: Exception) {
@@ -141,6 +143,16 @@ object App {
         val partes = id.split(":", limit = 2)
         val volume = if (partes[0].equals("primary", true)) "Armazenamento interno" else partes[0]
         return if (partes.size < 2 || partes[1].isEmpty()) volume else partes[1]
+    }
+
+    private const val LER_E_GRAVAR = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+    /** Guarda o acesso a uma pasta escolhida e devolve o da anterior, que o app deixa de usar. */
+    fun guardarAcesso(ctx: Context, chave: String, nova: Uri) {
+        val antiga = prefs(ctx).getString(chave, null)?.let(Uri::parse)
+        ctx.contentResolver.takePersistableUriPermission(nova, LER_E_GRAVAR)
+        prefs(ctx).edit().putString(chave, nova.toString()).apply()
+        if (antiga != null && antiga != nova) runCatching { ctx.contentResolver.releasePersistableUriPermission(antiga, LER_E_GRAVAR) }
     }
 
     /** Onde abrir o seletor de pastas: Documentos. */
@@ -220,14 +232,11 @@ object App {
 
     /** Pasta escolhida no seletor (1ª vez ou troca). Se já tiver financas.db, ele passa a ser usado. */
     fun escolherPasta(ctx: Context, uri: Uri): String {
-        ctx.contentResolver.takePersistableUriPermission(
-            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        )
-        val antiga = arvore(ctx)
-        prefs(ctx).edit().putString("arvore", uri.toString()).apply()
-        if (antiga != null && antiga != uri) {
-            runCatching { ctx.contentResolver.releasePersistableUriPermission(antiga, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        Backup.arvore(ctx)?.let {
+            check(!Backup.dentro(it, uri)) { "a pasta de backups fica dentro dessa. Escolha outra, ou troque antes a pasta de backups." }
         }
+        val antiga = arvore(ctx)
+        guardarAcesso(ctx, "arvore", uri)
         val p = pasta(ctx) ?: throw IllegalStateException("Sem permissão para essa pasta")
         val f = arquivoNaPasta(p)
         if (f != null) {
@@ -242,8 +251,8 @@ object App {
 
     /**
      * Reset: faz antes um backup "antes-do-reset-…", sem etiqueta, e só então
-     * recomeça o banco do zero (cadastros iniciais). NUNCA toca na pasta Backups.
-     * Se o backup falhar, nada é apagado. Tema, cor e pasta continuam.
+     * recomeça o banco do zero (cadastros iniciais). NUNCA apaga backups.
+     * Se o backup falhar, nada é apagado. Tema, cor e pastas continuam.
      */
     fun resetar(ctx: Context): String {
         if (banco == null) throw IllegalStateException("Banco fechado")
@@ -252,6 +261,6 @@ object App {
         interno(ctx).delete()
         abrirInterno(ctx)
         subir(ctx)
-        return "Tudo recomeçado do zero. O banco anterior está em ${BuildConfig.PASTA_BACKUPS} ($nome)."
+        return "Tudo recomeçado do zero. O banco anterior está na pasta de backups ($nome)."
     }
 }
